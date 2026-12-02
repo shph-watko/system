@@ -25,7 +25,7 @@ async function all(env,sql,...p) { const r=await env.DB.prepare(sql).bind(...p).
 async function one(env,sql,...p) { return await env.DB.prepare(sql).bind(...p).first(); }
 async function run(env,sql,...p) { return await env.DB.prepare(sql).bind(...p).run(); }
 function csv(v) { return String(v||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean); }
-function isOwner(user,env) { return !!user && (user.role==="owner" || csv(env.ADMIN_EMAILS).includes(String(user.email||"").toLowerCase())); }
+function isOwner(user,env) { return !!user && (user.role==="owner" || user.role==="admin" || csv(env.ADMIN_EMAILS).includes(String(user.email||"").toLowerCase())); }
 function isStaff(user,env) { return !!user && (["owner","admin","finance","game_operator","support","products"].includes(user.role) || isOwner(user,env)); }
 function can(user,section,env) {
   if (isOwner(user,env) || user?.role==="admin") return true;
@@ -172,7 +172,7 @@ async function authStart(req,env) {
   u.searchParams.set("state",state); u.searchParams.set("prompt","select_account");
   return new Response(null,{status:302,headers:{Location:u.toString(),"Set-Cookie":cookie("orm_oauth_state",state,{httpOnly:true,secure:new URL(req.url).protocol==="https:",maxAge:600})}});
 }
-async function authCallback(req,env) {
+async function authCallback(req,env,ctx) {
   const url=new URL(req.url), got=url.searchParams.get("state"), code=url.searchParams.get("code");
   const saved=parseCookies(req.headers.get("Cookie")).orm_oauth_state;
   const clear=cookie("orm_oauth_state","",{httpOnly:true,secure:url.protocol==="https:",maxAge:0});
@@ -205,6 +205,7 @@ async function authCallback(req,env) {
       const uid=id();
       await run(env,"INSERT INTO users(id,google_sub,email,name,avatar_url,role,last_login_at) VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP)",uid,profile.sub,email,profile.name||"สมาชิก",profile.picture||"",admin?"owner":"member");
       user=await one(env,"SELECT * FROM users WHERE id=?",uid);
+      if(!admin) notify(env,ctx,null,"มีสมาชิกใหม่","สมาชิกใหม่สมัครเข้า ORmorstore: "+user.name+" ("+user.email+")","/admin/members","สมาชิกใหม่");
     }
     if(user.status!=="active") throw new Error("inactive");
     const session=rand(32), expires=new Date(Date.now()+30*DAY).toISOString();
@@ -325,7 +326,7 @@ async function createOrder(req,env,user,ctx) {
   const promptpayId=String(env.PROMPTPAY_ID || pay.promptpay_id || "").replace(/\D/g,"");
   const payload=promptpayPayload(promptpayId,total,orderNo);
   await audit(env,user,"create","order",oid,{order_no:orderNo,total});
-  notify(env,ctx,null,"มีคำสั่งซื้อใหม่","มีคำสั่งซื้อ "+orderNo+" รอตรวจสอบการชำระเงิน","/admin/orders","คำสั่งซื้อใหม่");
+  notify(env,ctx,null,"มีคำสั่งซื้อใหม่","เลขคำสั่งซื้อ "+orderNo+" · สมาชิก "+user.name+" ("+user.email+") · ยอดชำระ "+total.toFixed(2)+" บาท รอตรวจสอบการชำระเงิน","/admin/orders","คำสั่งซื้อใหม่");
   sendMailLater(env,ctx,user.email,"ยืนยันคำสั่งซื้อ "+orderNo,"ระบบได้รับคำสั่งซื้อของคุณแล้ว กรุณาชำระเงินและส่งหลักฐานในหน้ารายละเอียดคำสั่งซื้อ",orderNo,user.id);
   return response(req,{order:{id:oid,order_no:orderNo,total,status:"pending_payment"},payment:{promptpay_payload:payload,account_name:pay.account_name||"",promptpay_id:promptpayId}});
 }
@@ -787,7 +788,7 @@ export default {
     try {
       const url=new URL(req.url);
       if(url.pathname==="/auth/google") return authStart(req,env);
-      if(url.pathname==="/auth/callback") return authCallback(req,env);
+      if(url.pathname==="/auth/callback") return authCallback(req,env,ctx);
       if(url.pathname.startsWith("/api/")) {
         if(req.method==="OPTIONS") return new Response(null,{status:204,headers:{"Access-Control-Allow-Methods":"GET,POST,PATCH,PUT,DELETE,OPTIONS","Access-Control-Allow-Headers":"Content-Type,X-CSRF-Token","Access-Control-Allow-Origin":url.origin}});
         return await api(req,env,ctx);
