@@ -380,7 +380,7 @@ function shopPage(){
 }
 async function searchProducts(q){state.query=q||'';try{state.products=await api('/api/products?q='+encodeURIComponent(state.query))}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}state.view='shop';render()}
 async function filterCategory(id){const cat=state.categories.find(c=>c.id===id);try{state.products=await api('/api/products?category='+encodeURIComponent(id))}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}state.query='';state.view='shop';render()}
-async function openProduct(id){state.activeProduct=state.products.find(p=>p.id===id);if(!state.activeProduct){toast('ไม่พบสินค้า','error');return}try{state.productOptions=await api('/api/product-options?product_id='+encodeURIComponent(id))}catch{state.productOptions=[]}go('product')}
+async function openProduct(id){state.activeProduct=state.products.find(p=>p.id===id);if(!state.activeProduct){toast('ไม่พบสินค้า','error');return}try{state.productOptions=await api('/api/product-options?product_id='+encodeURIComponent(id))}catch{state.productOptions=[]}go('product');updateProductSelectionPrice()}
 function productFieldKey(field){return String(field.key||'field').replace(/[^a-zA-Z0-9_-]/g,'_')}
 function productQuestionHtml(f){
  const key=productFieldKey(f),label=esc(f.label||key),required=f.required?' required':'',mark=f.required?' *':'',type=f.type||'text',choices=Array.isArray(f.options)?f.options:[],condition=f.required_if||null;
