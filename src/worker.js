@@ -481,7 +481,8 @@ async function createOrder(req,env,user,ctx) {
       if(value && ["select","radio"].includes(field.type) && Array.isArray(field.options) && field.options.length && !field.options.includes(value)) return fail(req,400);
     }
     const amount=unit*qty; subtotal+=amount;
-    resolved.push({p,qty,unit,amount,optionName,entered,optionId:selectedOption?.id||null});
+    const fieldLabels=Object.fromEntries(fields.filter(x=>x&&x.key).map(x=>[x.key,String(x.label||x.key)]));
+    resolved.push({p,qty,unit,amount,optionName,entered,fieldLabels,optionId:selectedOption?.id||null});
   }
   let coupon=null, discount=0;
   if(b.coupon) {
@@ -509,7 +510,7 @@ async function createOrder(req,env,user,ctx) {
   const expiryMinutes=Math.max(5,Math.min(1440,Number(pay.expiry_minutes||30)));
   const expiresAt=new Date(Date.now()+expiryMinutes*60000).toISOString();
   await run(env,"INSERT INTO orders(id,order_no,user_id,subtotal,discount,total,status,payment_status,agent_id,coupon_id,customer_note,expires_at) VALUES(?,?,?,?,?,?,'pending_payment','unpaid',?,?,?,?)",oid,orderNo,user.id,subtotal,discount,total,agent?.id||null,coupon?.id||null,String(b.note||"").slice(0,500),expiresAt);
-  for(const r of resolved) await run(env,"INSERT INTO order_items(id,order_id,product_id,name,option_name,qty,unit_price,amount,fields_json,option_id) VALUES(?,?,?,?,?,?,?,?,?,?)",id(),oid,r.p.id,r.p.name,r.optionName,r.qty,r.unit,r.amount,JSON.stringify(r.entered),r.optionId);
+  for(const r of resolved) await run(env,"INSERT INTO order_items(id,order_id,product_id,name,option_name,qty,unit_price,amount,fields_json,option_id) VALUES(?,?,?,?,?,?,?,?,?,?)",id(),oid,r.p.id,r.p.name,r.optionName,r.qty,r.unit,r.amount,JSON.stringify({...r.entered,__labels:r.fieldLabels}),r.optionId);
   if(coupon) {
     await run(env,"UPDATE coupons SET used_count=used_count+1 WHERE id=?",coupon.id);
     await run(env,"INSERT INTO coupon_uses(id,coupon_id,user_id,order_id) VALUES(?,?,?,?)",id(),coupon.id,user.id,oid);
