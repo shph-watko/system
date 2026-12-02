@@ -296,11 +296,17 @@ async function createOrder(req,env,user,ctx) {
   let coupon=null, discount=0;
   if(b.coupon) {
     coupon=await one(env,"SELECT * FROM coupons WHERE code=? AND is_active=1",String(b.coupon).toUpperCase());
-    if(!coupon || (coupon.max_uses && coupon.used_count>=coupon.max_uses) || (coupon.starts_at && coupon.starts_at>new Date().toISOString()) || (coupon.ends_at && coupon.ends_at<new Date().toISOString()) || subtotal<coupon.min_total) return fail(req,400);
+    const alreadyUsed=coupon?await one(env,"SELECT id FROM coupon_uses WHERE coupon_id=? AND user_id=? LIMIT 1",coupon.id,user.id):null;
+    const matchingProduct=resolved.some(x=>!coupon?.product_id || x.p.id===coupon.product_id);
+    const matchingCategory=resolved.some(x=>!coupon?.category_id || x.p.category_id===coupon.category_id);
+    if(!coupon || alreadyUsed || (coupon.max_uses && coupon.used_count>=coupon.max_uses) || (coupon.starts_at && coupon.starts_at>new Date().toISOString()) || (coupon.ends_at && coupon.ends_at<new Date().toISOString()) || subtotal<coupon.min_total || !matchingProduct || !matchingCategory) return fail(req,400);
     if(coupon.discount_type==="percent") discount=subtotal*Number(coupon.discount_value)/100;
     else discount=Number(coupon.discount_value);
     discount=Math.max(0,Math.min(subtotal,discount));
   }
+  const tier=await one(env,"SELECT * FROM tiers WHERE min_spend<=? ORDER BY min_spend DESC LIMIT 1",Number(user.lifetime_spend||0));
+  const tierDiscount=Number(tier?.discount_percent||0)>0?subtotal*Number(tier.discount_percent)/100:0;
+  discount=Math.min(subtotal,discount+tierDiscount);
   const ref=parseCookies(req.headers.get("Cookie")).orm_ref;
   const agent=ref?await one(env,"SELECT id FROM agents WHERE code=? AND status='approved'",ref):null;
   const oid=id(), orderNo="OR"+new Date().toISOString().slice(2,10).replace(/-/g,"")+rand(3).toUpperCase();
@@ -360,8 +366,12 @@ async function adminAction(req,env,user,ctx,section,rest) {
         await run(env,"UPDATE product_options SET stock=CASE WHEN stock>0 THEN MAX(0,stock-COALESCE((SELECT SUM(qty) FROM order_items WHERE order_id=? AND option_id=product_options.id),0)) ELSE stock END WHERE id IN (SELECT option_id FROM order_items WHERE order_id=? AND option_id IS NOT NULL)",oid,oid);
         if(o.agent_id) {
           const a=await one(env,"SELECT commission_rate,commission_fixed FROM agents WHERE id=?",o.agent_id);
-          const rate=Number(a?.commission_rate||0), fixed=Number(a?.commission_fixed||0);
-          const amount=Math.round((o.total*rate/100+fixed)*100)/100;
+          const lines=await all(env,"SELECT oi.amount,p.commission_rate FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id WHERE oi.order_id=?",oid);
+          const configured=lines.some(x=>Number(x.commission_rate||0)>0);
+          const base=lines.reduce((sum,x)=>sum+Number(x.amount||0),0);
+          const weighted=lines.reduce((sum,x)=>sum+Number(x.amount||0)*(Number(x.commission_rate||0)>0?Number(x.commission_rate):Number(a?.commission_rate||0))/100,0);
+          const rate=configured?0:Number(a?.commission_rate||0), fixed=Number(a?.commission_fixed||0);
+          const amount=Math.round(((configured?weighted:base*rate/100)+fixed)*100)/100;
           if(amount>0) await run(env,"INSERT OR IGNORE INTO commissions(id,agent_id,order_id,amount,rate,status) VALUES(?,?,?,?,?,'available')",id(),o.agent_id,oid,amount,rate);
         }
       }
