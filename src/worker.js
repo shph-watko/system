@@ -258,12 +258,17 @@ async function publicHome(req,env) {
   if(refCookie) out.headers.append("Set-Cookie",refCookie);
   return out;
 }
-async function orderDetail(env,orderId) {
+async function orderDetail(env,orderId,customerView=false) {
   const o=await one(env,"SELECT o.*,u.name AS customer_name,u.email AS customer_email FROM orders o JOIN users u ON u.id=o.user_id WHERE o.id=?",orderId);
   if(!o) return null;
   o.items=await all(env,"SELECT * FROM order_items WHERE order_id=?",orderId);
   o.payments=await all(env,"SELECT * FROM payments WHERE order_id=? ORDER BY created_at DESC",orderId);
   o.fulfillments=await all(env,"SELECT f.*,u.name AS admin_name FROM fulfillments f LEFT JOIN users u ON u.id=f.admin_id WHERE f.order_id=? ORDER BY f.created_at DESC",orderId);
+  if(customerView) {
+    delete o.customer_email;
+    o.fulfillments=o.fulfillments.map(f=>({id:f.id,kind:f.kind,status:f.status,delivered_text:f.delivered_text,created_at:f.created_at}));
+    o.payments=o.payments.map(p=>({id:p.id,amount:p.amount,slip_key:p.slip_key,slip_name:p.slip_name,status:p.status,created_at:p.created_at,rejection_reason:p.rejection_reason}));
+  }
   return o;
 }
 async function createOrder(req,env,user,ctx) {
@@ -345,6 +350,7 @@ async function adminAction(req,env,user,ctx,section,rest) {
     } else {
       const map={start:["working","กำลังดำเนินการ"],waiting_info:["waiting_info","รอข้อมูลเพิ่มเติม"],game_success:["game_success","เติมเกมสำเร็จ"],email_success:["email_success","ดึงอีเมลเรียบร้อยแล้ว"],delivered:["delivered","ส่งมอบสินค้าแล้ว"],complete:["completed","คำสั่งซื้อสำเร็จ"],cancel:["cancelled","คำสั่งซื้อถูกยกเลิก"],refund:["refunded","คืนเงินแล้ว"]};
       const next=map[action]; if(!next) return fail(req,400);
+      if(!["cancel","refund"].includes(action) && o.payment_status!=="paid") return fail(req,400);
       await run(env,"UPDATE orders SET status=?,payment_status=CASE WHEN ?='refunded' THEN 'refunded' ELSE payment_status END,updated_at=CURRENT_TIMESTAMP WHERE id=?",next[0],next[0],oid);
       const kind=action==="game_success"?"game":action==="email_success"?"email":"manual";
       await run(env,"INSERT INTO fulfillments(id,order_id,admin_id,kind,status,note,delivered_text) VALUES(?,?,?,?,?,?,?)",id(),oid,user.id,kind,next[0],String(b.note||"").slice(0,500),String(b.delivered_text||"").slice(0,2000));
@@ -419,6 +425,8 @@ async function adminAction(req,env,user,ctx,section,rest) {
     await run(env,"UPDATE withdrawals SET status=?,note=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",status,String(b.note||"").slice(0,300),wid);
     if(status==="paid") {
       await run(env,"UPDATE commissions SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE agent_id=? AND status='reserved'",w.agent_id);
+    } else if(status==="rejected") {
+      await run(env,"UPDATE commissions SET status='available' WHERE agent_id=? AND status='reserved'",w.agent_id);
     }
     const a=await one(env,"SELECT user_id FROM agents WHERE id=?",w.agent_id);
     if(a) await notify(env,ctx,a.user_id,"อัปเดตคำขอถอนเงิน","สถานะคำขอถอนเงินของคุณ: "+status,"/agent","อัปเดตการถอนเงิน");
@@ -632,7 +640,7 @@ async function api(req,env,ctx) {
     }
     if(parts.length===4 && method==="GET") {
       if(!user) return fail(req,401);
-      const order=await orderDetail(env,oid);
+      const order=await orderDetail(env,oid,user.id=== (await one(env,"SELECT user_id FROM orders WHERE id=?",oid))?.user_id);
       if(!order || (order.user_id!==user.id && !isStaff(user,env))) return fail(req,404);
       if(!order.payments) order.payments=[];
       return response(req,order);
