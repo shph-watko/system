@@ -647,7 +647,8 @@ async function adminAction(req,env,user,ctx,section,rest) {
         b.category_id=categoryId;
         b.slug=String(b.slug||slugify(productName)).trim();
       }
-      const eid=restId||id(), existing=restId?await one(env,"SELECT id FROM "+table+" WHERE id=?",eid):null;
+      const eid=restId||id(), existing=restId?await one(env,section==="products"?"SELECT id,delivery_method FROM products WHERE id=?":"SELECT id FROM "+table+" WHERE id=?",eid):null;
+      if(section==="products" && (b.delivery_method===undefined || b.delivery_method===null || b.delivery_method==="")) b.delivery_method=existing?.delivery_method||"manual";
       const values=columns.map(c=>{
         let v=b[c];
         if(c.endsWith("_json") && typeof v!=="string") v=JSON.stringify(v||[]);
