@@ -235,6 +235,10 @@ async function getFile(env,fileId,user,inline,announcementId) {
     const proofs=await all(env,"SELECT w.proof_key,a.user_id FROM withdrawals w JOIN agents a ON a.id=w.agent_id WHERE w.proof_key IS NOT NULL");
     allowed=proofs.some(x=>x.proof_key===fileId && x.user_id===user.id);
   }
+  if(!allowed && user) {
+    const products=await all(env,"SELECT DISTINCT p.delivery_files_json FROM products p JOIN order_items oi ON oi.product_id=p.id JOIN orders o ON o.id=oi.order_id WHERE o.user_id=? AND o.payment_status='paid' AND o.status IN ('delivered','completed')",user.id);
+    allowed=products.some(p=>jsonParse(p.delivery_files_json,[]).some(x=>x.id===fileId));
+  }
   if(!allowed) {
     const storeRow=await one(env,"SELECT value_json FROM settings WHERE key='storefront'");
     allowed=jsonParse(storeRow?.value_json,{}).banners?.some(x=>x.id===fileId)===true;
@@ -274,6 +278,12 @@ async function orderDetail(env,orderId,customerView=false) {
   const o=await one(env,"SELECT o.*,u.name AS customer_name,u.email AS customer_email FROM orders o JOIN users u ON u.id=o.user_id WHERE o.id=?",orderId);
   if(!o) return null;
   o.items=await all(env,"SELECT * FROM order_items WHERE order_id=?",orderId);
+  if(customerView && o.payment_status==="paid" && ["delivered","completed"].includes(o.status)) {
+    for(const item of o.items) {
+      const product=item.product_id?await one(env,"SELECT delivery_files_json FROM products WHERE id=?",item.product_id):null;
+      item.download_files=jsonParse(product?.delivery_files_json,[]);
+    }
+  }
   o.payments=await all(env,"SELECT * FROM payments WHERE order_id=? ORDER BY created_at DESC",orderId);
   o.fulfillments=await all(env,"SELECT f.*,u.name AS admin_name FROM fulfillments f LEFT JOIN users u ON u.id=f.admin_id WHERE f.order_id=? ORDER BY f.created_at DESC",orderId);
   if(customerView) {
@@ -436,7 +446,7 @@ async function adminAction(req,env,user,ctx,section,rest) {
         if(c.endsWith("_json") && typeof v!=="string") v=JSON.stringify(v||[]);
         if(c==="content_html") v=sanitizeHtml(v||"");
         if(["featured","bestseller","is_active"].includes(c)) v=v?1:0;
-        if(v===undefined) v=(c==="status"?"active":c==="is_active"?1:c==="featured"||c==="bestseller"?0:c==="images_json"||c==="requires_fields_json"?"[]":c==="description"||c==="terms"||c==="content_html"?"":null);
+        if(v===undefined) v=(c==="status"?"active":c==="is_active"?1:c==="featured"||c==="bestseller"?0:c==="images_json"||c==="delivery_files_json"||c==="requires_fields_json"?"[]":c==="description"||c==="terms"||c==="content_html"?"":null);
         return v;
       });
       if(existing) await run(env,"UPDATE "+table+" SET "+columns.map(c=>c+"=?").join(",")+(["products","pages"].includes(section)?",updated_at=CURRENT_TIMESTAMP":"")+" WHERE id=?",...values,eid);
