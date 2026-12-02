@@ -438,8 +438,27 @@ async function renderWishlist(app){if(!state.user){app.innerHTML=loginPage();ret
 async function renderSupport(app){
  if(!state.user){app.innerHTML=loginPage();return}
  let rows=[];try{rows=await api('/api/support')}catch{}
- app.innerHTML='<div class="page-head"><div><h1>ติดต่อร้านค้า</h1><p>ส่งคำถามหรือแจ้งปัญหาให้ทีมงาน</p></div><button class="btn btn-primary btn-sm" onclick="newSupport()">ส่งข้อความใหม่ '+ico('plus')+'</button></div><div class="stack">'+(rows.length?rows.map(t=>'<div class="order-item"><div class="row-between"><b>'+esc(t.subject)+'</b>'+statusBadge(t.status)+'</div><p class="small muted">'+esc(t.message)+'</p><small class="muted">'+new Date(t.created_at).toLocaleString('th-TH')+'</small></div>').join(''):'<div class="empty">ยังไม่มีรายการติดต่อร้าน</div>')+'</div>';
+ app.innerHTML='<div class="page-head"><div><h1>ติดต่อร้านค้า</h1><p>ส่งคำถามหรือแจ้งปัญหาให้ทีมงาน</p></div><button class="btn btn-primary btn-sm" onclick="newSupport()">ส่งข้อความใหม่ '+ico('plus')+'</button></div><div class="stack">'+(rows.length?rows.map(t=>'<button class="order-item" style="text-align:left;color:inherit" onclick="openSupportTicket(\''+t.id+'\')"><div class="row-between"><b>'+esc(t.subject)+'</b>'+statusBadge(t.status)+'</div><p class="small muted">'+esc(t.message)+'</p><small class="muted">'+new Date(t.created_at).toLocaleString('th-TH')+'</small></button>').join(''):'<div class="empty">ยังไม่มีรายการติดต่อร้าน</div>')+'</div>';
 }
+
+async function openSupportTicket(id){
+ try{const d=await api('/api/support/'+id);supportConversationModal(d,false)}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
+}
+async function adminSupportTicket(id){
+ try{const d=await api('/api/admin/support/'+id);supportConversationModal(d,true)}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
+}
+function supportConversationModal(d,admin){
+ const t=d.ticket, messages=d.messages||[];
+ const list=messages.map(m=>'<div class="order-item"><div class="row-between"><b>'+esc(m.sender_name)+'</b><span class="small muted">'+new Date(m.created_at).toLocaleString('th-TH')+'</span></div><p class="small" style="white-space:pre-wrap">'+esc(m.message)+'</p><span class="pill">'+(m.sender_role==='member'?'ลูกค้า':'ทีมงาน')+'</span></div>').join('');
+ const url=admin?'/api/admin/support/'+t.id:'/api/support/'+t.id;
+ openModal('บทสนทนา · '+esc(t.subject),'<div class="stack"><div class="row-between"><span class="small muted">'+(t.customer_name?esc(t.customer_name):'คำขอของคุณ')+'</span>'+statusBadge(t.status)+'</div><div class="stack" style="max-height:42vh;overflow:auto">'+list+'</div><div class="field"><label>ข้อความตอบกลับ</label><textarea id="ticketReply" placeholder="พิมพ์ข้อความ..."></textarea></div>'+(admin?'<div class="field"><label>สถานะคำขอ</label><select id="ticketStatus"><option value="open">เปิด</option><option value="pending">รอดำเนินการ</option><option value="closed">ปิดแล้ว</option></select></div>':'')+'</div>','<button class="btn btn-soft" onclick="closeModal()">ปิด</button><button class="btn btn-primary" onclick="replyTicket(\''+t.id+'\','+(admin?'true':'false')+')">ส่งข้อความ</button>',true);
+ if(admin && $('#ticketStatus'))$('#ticketStatus').value=t.status;
+}
+async function replyTicket(id,admin){
+ const message=$('#ticketReply').value.trim();if(!message){toast('กรุณาพิมพ์ข้อความ','error');return}
+ try{await api((admin?'/api/admin/support/':'/api/support/')+id,{method:'POST',body:{message,status:admin?$('#ticketStatus').value:undefined}});closeModal();toast('ส่งข้อความแล้ว');if(admin)loadAdmin('support');else render()}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
+}
+
 function newSupport(){openModal('ส่งข้อความถึงร้าน','<div class="field"><label>หัวข้อ</label><input id="ticketSubject"></div><div class="field"><label>รายละเอียด</label><textarea id="ticketMessage"></textarea></div>','<button class="btn btn-soft" onclick="closeModal()">ยกเลิก</button><button class="btn btn-primary" onclick="sendSupport()">ส่งข้อความ</button>')}
 async function sendSupport(){try{await api('/api/support',{method:'POST',body:{subject:$('#ticketSubject').value,message:$('#ticketMessage').value}});closeModal();toast('ส่งข้อความเรียบร้อย');render()}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}}
 async function renderAgent(app){
@@ -541,6 +560,7 @@ function adminTable(section,rows){
 function adminRowActions(s,r){
  if(s==='options')return '<div class="actions"><button class="btn btn-soft btn-sm" onclick="editAdminItem(\'options\',\''+r.id+'\')">'+ico('edit')+'</button><button class="btn btn-danger btn-sm" onclick="deleteAdminItem(\'options\',\''+r.id+'\')">'+ico('trash')+'</button></div>';
  if(s==='members')return '<button class="btn btn-soft btn-sm" onclick="editMember(\''+r.id+'\')">จัดการสมาชิก</button>';
+ if(s==='support')return '<button class="btn btn-soft btn-sm" onclick="adminSupportTicket(\''+r.id+'\')">เปิดบทสนทนา</button>';
  if(s==='tiers')return '<div class="actions"><button class="btn btn-soft btn-sm" onclick="editAdminItem(\'tiers\',\''+r.id+'\')">'+ico('edit')+'</button><button class="btn btn-danger btn-sm" onclick="deleteAdminItem(\'tiers\',\''+r.id+'\')">'+ico('trash')+'</button></div>';
  if(s==='orders'||s==='games')return '<button class="btn btn-soft btn-sm" onclick="adminOrderAction(\''+r.id+'\')">จัดการ</button>';
  if(s==='agents')return '<div class="actions"><button class="btn btn-success btn-sm" onclick="agentStatus(\''+r.id+'\',\'approved\')">อนุมัติ</button><button class="btn btn-danger btn-sm" onclick="agentStatus(\''+r.id+'\',\'rejected\')">ปฏิเสธ</button></div>';
@@ -551,9 +571,14 @@ function adminRowActions(s,r){
  if(['products','categories','coupons','pages'].includes(s))return '<div class="actions"><button class="btn btn-soft btn-sm" onclick="editAdminItem(\''+s+'\',\''+r.id+'\')">'+ico('edit')+'</button><button class="btn btn-danger btn-sm" onclick="deleteAdminItem(\''+s+'\',\''+r.id+'\')">'+ico('trash')+'</button></div>';
  return '-';
 }
-function adminOrderAction(id){
- const body='<div class="stack"><p class="small muted">เลือกการดำเนินการสำหรับคำสั่งซื้อ รายการเติมเกมทำโดยแอดมินเท่านั้น</p><div class="field"><label>หมายเหตุภายใน / ข้อความแจ้งลูกค้า</label><textarea id="orderNote" placeholder="บันทึกรายละเอียด"></textarea></div><div class="field"><label>รายละเอียดส่งมอบ (ถ้ามี)</label><textarea id="orderDelivery" placeholder="รายละเอียดที่ลูกค้าจะได้รับ"></textarea></div><div class="grid-2">'+[['approve_payment','อนุมัติชำระเงิน'],['reject_payment','ปฏิเสธสลิป'],['start','เริ่มดำเนินการ'],['waiting_info','รอข้อมูลลูกค้า'],['game_success','เติมเกมสำเร็จ'],['email_success','ดึงอีเมลสำเร็จ'],['delivered','ส่งมอบสินค้า'],['complete','ปิดคำสั่งซื้อ'],['cancel','ยกเลิก'],['refund','บันทึกคืนเงิน']].map(x=>'<button class="btn '+(x[0]==='reject_payment'||x[0]==='cancel'?'btn-danger':'btn-soft')+'" onclick="runOrderAction(\''+id+'\',\''+x[0]+'\')">'+x[1]+'</button>').join('')+'</div></div>';
- openModal('จัดการคำสั่งซื้อ',body,'<button class="btn btn-soft" onclick="closeModal()">ปิด</button>',true);
+async function adminOrderAction(id){
+ try{
+  const o=await api('/api/orders/'+id);
+  const itemHtml=o.items.map(x=>'<div class="order-item"><div class="row-between"><b>'+esc(x.name)+'</b><b>'+money(x.amount)+'</b></div><div class="small muted">แพ็กเกจ '+esc(x.option_name||'-')+' · '+x.qty+' ชิ้น</div><div class="small" style="margin-top:7px">ข้อมูลที่ลูกค้ากรอก: '+esc(JSON.stringify(parse(x.fields_json,{})))+'</div></div>').join('');
+  const slips=(o.payments||[]).map(p=>'<div class="file-row">'+ico('file')+'<span>'+esc(p.slip_name||'หลักฐานชำระเงิน')+' · '+statusText(p.status)+'</span>'+(p.slip_key?'<a class="btn btn-soft btn-sm" href="/api/files/'+p.slip_key+'?preview=1" target="_blank">ดูหลักฐาน</a>':'')+'</div>').join('');
+  const body='<div class="stack"><div class="row-between"><div><b>'+esc(o.order_no)+'</b><div class="small muted">'+new Date(o.created_at).toLocaleString('th-TH')+'</div></div>'+statusBadge(o.status)+'</div><div class="panel"><b>ข้อมูลลูกค้า</b><div class="small">'+esc(o.customer_name)+' · '+esc(o.customer_email)+'</div></div><div class="row-between"><span>ชำระเงิน</span>'+statusBadge(o.payment_status)+'<b>'+money(o.total)+'</b></div><h3>รายการสินค้า</h3>'+itemHtml+'<h3>หลักฐานการชำระเงิน</h3>'+(slips||'<div class="small muted">ยังไม่มีหลักฐาน</div>')+'<div class="field"><label>หมายเหตุ / ข้อความถึงลูกค้า</label><textarea id="orderNote" placeholder="บันทึกข้อมูลหรือแจ้งลูกค้า"></textarea></div><div class="field"><label>รายละเอียดส่งมอบที่ลูกค้าจะเห็น</label><textarea id="orderDelivery" placeholder="กรอกรายละเอียดการส่งมอบที่ปลอดภัย"></textarea></div><div class="grid-2">'+[['approve_payment','อนุมัติชำระเงิน'],['reject_payment','ปฏิเสธสลิป'],['start','เริ่มดำเนินการ'],['waiting_info','รอข้อมูลลูกค้า'],['game_success','เติมเกมสำเร็จ'],['email_success','ดึงอีเมลสำเร็จ'],['delivered','ส่งมอบสินค้า'],['complete','ปิดคำสั่งซื้อ'],['cancel','ยกเลิก'],['refund','บันทึกคืนเงิน']].map(x=>'<button class="btn '+(x[0]==='reject_payment'||x[0]==='cancel'?'btn-danger':'btn-soft')+'" onclick="runOrderAction(\''+id+'\',\''+x[0]+'\')">'+x[1]+'</button>').join('')+'</div></div>';
+  openModal('จัดการคำสั่งซื้อ',body,'<button class="btn btn-soft" onclick="closeModal()">ปิด</button>',true);
+ }catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
 }
 async function runOrderAction(id,action){try{await api('/api/admin/orders/'+id,{method:'PATCH',body:{action,note:$('#orderNote').value,delivered_text:$('#orderDelivery').value,reason:$('#orderNote').value}});closeModal();toast('อัปเดตคำสั่งซื้อเรียบร้อย');loadAdmin(state.adminSection)}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}}
 async function paymentAction(id,action){if(action==='reject_payment'){openModal('ปฏิเสธหลักฐานการชำระเงิน','<div class="field"><label>เหตุผลที่แจ้งลูกค้า</label><textarea id="rejectReason" placeholder="กรุณาตรวจสอบและส่งหลักฐานใหม่"></textarea></div>','<button class="btn btn-soft" onclick="closeModal()">ยกเลิก</button><button class="btn btn-danger" onclick="submitPaymentAction(\''+id+'\',\'reject_payment\')">ยืนยันปฏิเสธ</button>');return}submitPaymentAction(id,action)}
