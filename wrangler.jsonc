@@ -1,0 +1,34 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "system",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-02",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "vars": {
+    "APP_NAME": "ORmorstore",
+    "MAX_UPLOAD_MB": "25"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ormorstore-db",
+      "database_id": "7eb73816-c9f2-45a7-9df4-6c0ee484e3f3"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "FILES",
+      "bucket_name": "ormorstore-assets"
+    }
+  ],
+  "rules": [
+    {
+      "type": "Text",
+      "globs": [
+        "**/*.html"
+      ]
+    }
+  ]
+}
