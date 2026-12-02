@@ -737,6 +737,8 @@ async function api(req,env,ctx) {
   if(path==="/api/agent/withdraw" && method==="POST") {
     if(!user) return fail(req,401);
     const a=await one(env,"SELECT * FROM agents WHERE user_id=? AND status='approved'",user.id); if(!a) return fail(req,403);
+    const activeWithdrawal=await one(env,"SELECT id FROM withdrawals WHERE agent_id=? AND status IN ('pending','approved') LIMIT 1",a.id);
+    if(activeWithdrawal) return fail(req,400);
     const b=await bodyJson(req), amount=Number(b.amount||0), bal=await one(env,"SELECT COALESCE(SUM(amount),0) total FROM commissions WHERE agent_id=? AND status='available'",a.id);
     const cfg=await one(env,"SELECT value_json FROM settings WHERE key='commission'"), min=Number(jsonParse(cfg?.value_json,{}).min_withdrawal||100);
     if(amount<min || amount!==Number(Number(bal.total).toFixed(2))) return fail(req,400);
