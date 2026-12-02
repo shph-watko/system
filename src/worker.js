@@ -3,7 +3,7 @@ import { connect } from "cloudflare:sockets";
 
 const APP_NAME = "ORmorstore";
 
-const SERVICE_WORKER_SOURCE = String.raw\`const APP_ICON="/icon.svg";
+const SERVICE_WORKER_SOURCE = String.raw`const APP_ICON="/icon.svg";
 self.addEventListener("install",event=>{self.skipWaiting()});
 self.addEventListener("activate",event=>{event.waitUntil(self.clients.claim())});
 self.addEventListener("push",event=>{
@@ -26,8 +26,8 @@ self.addEventListener("notificationclick",event=>{
   for(const client of windows){if(client.url.startsWith(self.location.origin)){await client.focus();if("navigate" in client)await client.navigate(target);return;}}
   await self.clients.openWindow(target);
  })());
-});\`;
-const PWA_ICON = \`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="116" fill="#eaf4f8"/><rect x="92" y="92" width="328" height="328" rx="80" fill="#a9cddd"/><path d="M150 205 256 145l106 60v117L256 382 150 322z" fill="#fffaf0" stroke="#557f99" stroke-width="16" stroke-linejoin="round"/><path d="m150 205 106 62 106-62M256 267v115" fill="none" stroke="#557f99" stroke-width="16" stroke-linejoin="round"/><path d="m211 177 45-26 46 26" fill="none" stroke="#8eafc0" stroke-width="12" stroke-linecap="round"/></svg>\`;
+});`;
+const PWA_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="116" fill="#eaf4f8"/><rect x="92" y="92" width="328" height="328" rx="80" fill="#a9cddd"/><path d="M150 205 256 145l106 60v117L256 382 150 322z" fill="#fffaf0" stroke="#557f99" stroke-width="16" stroke-linejoin="round"/><path d="m150 205 106 62 106-62M256 267v115" fill="none" stroke="#557f99" stroke-width="16" stroke-linejoin="round"/><path d="m211 177 45-26 46 26" fill="none" stroke="#8eafc0" stroke-width="12" stroke-linecap="round"/></svg>`;
 
 const DAY = 86400000;
 const enc = new TextEncoder();
