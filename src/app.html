@@ -648,7 +648,7 @@ function previewEditor(){
  $('#editorPreview')?.remove();
  const box=document.createElement('div');box.id='editorPreview';box.className='panel';box.style.marginTop='14px';
  box.innerHTML='<div class="row-between"><b>ตัวอย่างประกาศ</b><button class="btn btn-soft btn-sm" type="button" onclick="document.getElementById(\'editorPreview\')?.remove()">ปิดตัวอย่าง</button></div><h2 style="margin:12px 0 5px">'+esc(title)+'</h2><p class="small muted">'+esc(excerpt)+'</p><div class="preview-content">'+safeHtml(content)+'</div>';
- ($('#annHtml').classList.contains('hidden')?$('#annEditor':$('#annHtml')).after(box);
+ ($('#annHtml').classList.contains('hidden')?$('#annEditor'):$('#annHtml')).after(box);
 }
 async function saveAnnouncement(id){
  try{
