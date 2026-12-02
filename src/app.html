@@ -260,7 +260,7 @@ lock:'<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1
 help:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4.5 1.5c-1 1-2 1-2 3M12 17h.01"/>'
 };
 function ico(name){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(iconNames[name]||iconNames.file)+'</svg>'}
-const state={user:null,home:null,products:[],announcements:[],orders:[],categories:[],cart:[],view:'home',adminSection:'dashboard',adminData:null,activeProduct:null,productOptions:[],activeAnnouncement:null,query:'',csrf:'',agent:null,settings:null};
+const state={user:null,home:null,products:[],announcements:[],orders:[],categories:[],cart:[],view:'home',adminSection:'dashboard',adminData:null,activeProduct:null,productOptions:[],productReviews:{reviews:[],summary:{}},activeAnnouncement:null,activePage:null,pages:[],query:'',csrf:'',agent:null,settings:null};
 state.cart=parse(localStorage.getItem('orm_cart'),[]);
 function cookieValue(name){const m=document.cookie.match(new RegExp('(?:^|; )'+name+'=([^;]*)'));return m?decodeURIComponent(m[1]):''}
 async function api(path,options){
@@ -291,20 +291,21 @@ function navRender(){
 }
 function go(view){state.view=view;render();window.scrollTo({top:0,behavior:'smooth'});navRender()}
 async function init(){
- try{await api('/api/csrf');const me=await api('/api/me');state.user=me.user;const home=await api('/api/home');state.home=home;state.products=home.products||[];state.categories=home.categories||[];state.announcements=home.announcements||[];const n=state.user?await api('/api/notifications'):[];$('#noticeDot').classList.toggle('hidden',!Array.isArray(n)||!n.some(x=>!x.read_at));}
+ try{await api('/api/csrf');const me=await api('/api/me');state.user=me.user;const home=await api('/api/home');state.home=home;state.products=home.products||[];state.categories=home.categories||[];state.announcements=home.announcements||[];state.pages=await api('/api/pages');const n=state.user?await api('/api/notifications'):[];$('#noticeDot').classList.toggle('hidden',!Array.isArray(n)||!n.some(x=>!x.read_at));}
  catch(e){toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
  saveCart();navRender();render();
 }
 function render(){
  navRender();
  const app=$('#app');
- if(state.view==='home')app.innerHTML=homePage();
+ if(state.view==='home')app.innerHTML=homePage()+storeFooter();
  else if(state.view==='shop')app.innerHTML=shopPage();
- else if(state.view==='product')app.innerHTML=productPage();
+ else if(state.view==='product')app.innerHTML=productPage()+productReviewsSection();
  else if(state.view==='cart')app.innerHTML=cartPage();
  else if(state.view==='orders')renderOrders(app);
  else if(state.view==='updates')renderUpdates(app);
  else if(state.view==='announcement')renderAnnouncement(app);
+ else if(state.view==='store-page')renderStorePage(app);
  else if(state.view==='account')renderAccount(app);
  else if(state.view==='notifications')renderNotifications(app);
  else if(state.view==='agent')renderAgent(app);
@@ -341,6 +342,25 @@ function productPage(){
  const fields=parse(p.requires_fields_json,[]);
  return '<div class="page-head"><button class="link-btn" onclick="go(\'shop\')">'+ico('back')+' กลับไปเลือกสินค้า</button><span class="pill">'+esc(p.category_name||p.product_type)+'</span></div><div class="grid-2"><div class="panel"><div class="product-img" style="height:320px;border-radius:16px">'+(parse(p.images_json,[])[0]?'<img src="'+esc(parse(p.images_json,[])[0].url||parse(p.images_json,[])[0])+'">':ico(p.product_type==='game'?'game':p.product_type==='font'?'font':'apps'))+'</div></div><div class="panel"><h1 style="font-size:25px;margin:2px 0 10px">'+esc(p.name)+'</h1><div class="muted" style="line-height:1.8;font-size:13px">'+esc(p.description||'รายละเอียดสินค้า')+'</div><div class="divider"></div><div class="price product-detail-price" style="font-size:27px">'+money(p.sale_price??p.price)+'</div>'+(p.duration?'<div class="small muted">ระยะเวลา: '+esc(p.duration)+'</div>':'')+''+(state.productOptions.length?'<div class="field" style="margin-top:18px"><label>เลือกแพ็กเกจ</label><select id="pOption" onchange="updateOptionPrice()">'+state.productOptions.map(o=>'<option value="'+o.id+'" data-price="'+o.price+'">'+esc(o.label)+' · '+money(o.price)+'</option>').join('')+'</select></div>':'')+'<div class="field" style="margin-top:18px"><label>จำนวน</label><input id="pQty" type="number" min="1" max="50" value="1"></div>'+fields.map(f=>'<div class="field"><label>'+esc(f.label||f.key)+(f.required?' *':'')+'</label><input id="pf_'+esc(f.key)+'" placeholder="'+esc(f.placeholder||'กรอกข้อมูล')+'"></div>').join('')+'<div class="row"><button class="btn btn-primary" onclick="addProductToCart()">'+ico('cart')+' เพิ่มลงตะกร้า</button><button class="btn btn-soft" onclick="toggleWishlist(\''+p.id+'\')">'+ico('star')+'</button></div><div class="divider"></div><div class="small muted">'+esc(p.terms||'กรุณาตรวจสอบรายละเอียดและข้อมูลก่อนยืนยันคำสั่งซื้อ')+'</div></div></div>';
 }
+
+function productReviewsSection(){
+ const p=state.activeProduct;if(!p)return '';
+ const d=state.productReviews||{}, summary=d.summary||{}, rows=d.reviews||[];
+ return '<section class="section panel"><div class="row-between"><div><h2 class="section-title">รีวิวจากลูกค้า</h2><div class="small muted">คะแนนเฉลี่ย '+Number(summary.average||0).toFixed(1)+' / 5 · '+Number(summary.count||0)+' รีวิว</div></div>'+(state.user?'<button class="btn btn-soft btn-sm" onclick="writeReview()">เขียนรีวิว</button>':'')+'</div><div class="divider"></div><div class="stack">'+(rows.length?rows.map(r=>'<div class="order-item"><div class="row-between"><b>'+esc(r.customer_name)+'</b><span class="pill">'+('★'.repeat(Number(r.rating||0)))+'</span></div><p class="small">'+esc(r.content||'')+'</p><small class="muted">'+new Date(r.created_at).toLocaleDateString('th-TH')+'</small></div>').join(''):'<div class="empty">ยังไม่มีรีวิวสำหรับสินค้านี้</div>')+'</div></section>';
+}
+async function writeReview(){
+ if(!state.user){openLogin();return}
+ let orders=[];try{orders=await api('/api/orders')}catch{}
+ const eligible=orders.filter(o=>o.status==='completed');
+ openModal('เขียนรีวิวสินค้า','<p class="small muted">รีวิวได้เมื่อคำสั่งซื้อของคุณสำเร็จแล้วเท่านั้น</p><div class="field"><label>เลือกคำสั่งซื้อที่ซื้อสินค้านี้</label><select id="reviewOrder">'+eligible.map(o=>'<option value="'+o.id+'">'+esc(o.order_no)+'</option>').join('')+'</select></div><div class="field"><label>คะแนน</label><select id="reviewRating"><option value="5">5 — ดีเยี่ยม</option><option value="4">4 — ดีมาก</option><option value="3">3 — ปานกลาง</option><option value="2">2 — ควรปรับปรุง</option><option value="1">1 — ไม่พอใจ</option></select></div><div class="field"><label>ความคิดเห็น</label><textarea id="reviewContent" placeholder="เล่าประสบการณ์การใช้สินค้า"></textarea></div>','<button class="btn btn-soft" onclick="closeModal()">ยกเลิก</button><button class="btn btn-primary" '+(!eligible.length?'disabled':'')+' onclick="submitReview()">ส่งรีวิว</button>');
+}
+async function submitReview(){try{await api('/api/reviews',{method:'POST',body:{product_id:state.activeProduct.id,order_id:$('#reviewOrder').value,rating:Number($('#reviewRating').value),content:$('#reviewContent').value}});closeModal();toast('ส่งรีวิวแล้ว รอการตรวจสอบ');}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}}
+function storeFooter(){
+ return '<footer class="section panel"><div class="row-between" style="flex-wrap:wrap"><div><b>ORMORSTORE</b><div class="small muted">Digital goods, made simple</div></div><div class="row" style="flex-wrap:wrap">'+(state.pages||[]).map(p=>'<button class="link-btn" onclick="openStorePage(\\''+p.slug+'\\')">'+esc(p.title)+'</button>').join('')+'</div></div><div class="small muted" style="margin-top:12px">© '+new Date().getFullYear()+' ORmorstore</div></footer>';
+}
+async function openStorePage(slug){try{state.activePage=await api('/api/pages/'+encodeURIComponent(slug));go('store-page')}catch{toast('ไม่พบหน้านี้','error')}}
+function renderStorePage(app){const p=state.activePage;if(!p){app.innerHTML='<div class="empty">ไม่พบหน้านี้</div>';return}app.innerHTML='<div class="page-head"><button class="link-btn" onclick="go(\\'home\\')">'+ico('back')+' กลับหน้าแรก</button></div><article class="panel"><h1>'+esc(p.title)+'</h1><div class="preview-content">'+safeHtml(p.content_html||'')+'</div></article>'}
+
 function updateOptionPrice(){const op=state.productOptions.find(x=>x.id===$('#pOption')?.value);if(op){const el=document.querySelector('.product-detail-price');if(el)el.textContent=money(op.price)}}
 function addProductToCart(){
  const p=state.activeProduct;if(!p)return;const fields=parse(p.requires_fields_json,[]),values={};
