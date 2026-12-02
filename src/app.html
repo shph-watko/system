@@ -356,10 +356,10 @@ async function writeReview(){
 }
 async function submitReview(){try{await api('/api/reviews',{method:'POST',body:{product_id:state.activeProduct.id,order_id:$('#reviewOrder').value,rating:Number($('#reviewRating').value),content:$('#reviewContent').value}});closeModal();toast('ส่งรีวิวแล้ว รอการตรวจสอบ');}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}}
 function storeFooter(){
- return '<footer class="section panel"><div class="row-between" style="flex-wrap:wrap"><div><b>ORMORSTORE</b><div class="small muted">Digital goods, made simple</div></div><div class="row" style="flex-wrap:wrap">'+(state.pages||[]).map(p=>'<button class="link-btn" onclick="openStorePage(\\''+p.slug+'\\')">'+esc(p.title)+'</button>').join('')+'</div></div><div class="small muted" style="margin-top:12px">© '+new Date().getFullYear()+' ORmorstore</div></footer>';
+ return '<footer class="section panel"><div class="row-between" style="flex-wrap:wrap"><div><b>ORMORSTORE</b><div class="small muted">Digital goods, made simple</div></div><div class="row" style="flex-wrap:wrap">'+(state.pages||[]).map(p=>'<button class="link-btn" onclick="openStorePage(\''+p.slug+'\')">'+esc(p.title)+'</button>').join('')+'</div></div><div class="small muted" style="margin-top:12px">© '+new Date().getFullYear()+' ORmorstore</div></footer>';
 }
 async function openStorePage(slug){try{state.activePage=await api('/api/pages/'+encodeURIComponent(slug));go('store-page')}catch{toast('ไม่พบหน้านี้','error')}}
-function renderStorePage(app){const p=state.activePage;if(!p){app.innerHTML='<div class="empty">ไม่พบหน้านี้</div>';return}app.innerHTML='<div class="page-head"><button class="link-btn" onclick="go(\\'home\\')">'+ico('back')+' กลับหน้าแรก</button></div><article class="panel"><h1>'+esc(p.title)+'</h1><div class="preview-content">'+safeHtml(p.content_html||'')+'</div></article>'}
+function renderStorePage(app){const p=state.activePage;if(!p){app.innerHTML='<div class="empty">ไม่พบหน้านี้</div>';return}app.innerHTML='<div class="page-head"><button class="link-btn" onclick="go(\'home\')">'+ico('back')+' กลับหน้าแรก</button></div><article class="panel"><h1>'+esc(p.title)+'</h1><div class="preview-content">'+safeHtml(p.content_html||'')+'</div></article>'}
 
 function updateOptionPrice(){const op=state.productOptions.find(x=>x.id===$('#pOption')?.value);if(op){const el=document.querySelector('.product-detail-price');if(el)el.textContent=money(op.price)}}
 function addProductToCart(){
