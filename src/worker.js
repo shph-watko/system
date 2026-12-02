@@ -587,6 +587,30 @@ async function api(req,env,ctx) {
     const rows=await all(env,"SELECT p.*,c.name category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.status='active' AND (?='' OR p.name LIKE '%'||?||'%' OR p.description LIKE '%'||?||'%') AND (? IS NULL OR p.category_id=? OR c.slug=?) ORDER BY p.featured DESC,p.created_at DESC LIMIT 100",q,q,q,cat,cat,cat);
     return response(req,rows);
   }
+  if(path==="/api/pages" && method==="GET") {
+    return response(req,await all(env,"SELECT id,slug,title FROM store_pages ORDER BY title"));
+  }
+  if(path.startsWith("/api/pages/") && method==="GET") {
+    const slug=decodeURIComponent(path.split("/").pop());
+    const page=await one(env,"SELECT id,slug,title,content_html,updated_at FROM store_pages WHERE slug=?",slug);
+    return page?response(req,page):fail(req,404);
+  }
+  if(path==="/api/reviews" && method==="GET") {
+    const pid=url.searchParams.get("product_id"); if(!pid) return response(req,[]);
+    const reviews=await all(env,"SELECT r.id,r.rating,r.content,r.created_at,u.name customer_name FROM reviews r JOIN users u ON u.id=r.user_id WHERE r.product_id=? AND r.status='approved' ORDER BY r.created_at DESC LIMIT 50",pid);
+    const summary=await one(env,"SELECT COALESCE(AVG(rating),0) average,COUNT(*) count FROM reviews WHERE product_id=? AND status='approved'",pid);
+    return response(req,{reviews,summary});
+  }
+  if(path==="/api/reviews" && method==="POST") {
+    if(!user) return fail(req,401);
+    const b=await bodyJson(req), rating=Math.max(1,Math.min(5,Number(b.rating)||0)), productId=String(b.product_id||""), orderId=String(b.order_id||"");
+    const order=await one(env,"SELECT id FROM orders WHERE id=? AND user_id=? AND status='completed'",orderId,user.id);
+    const item=order?await one(env,"SELECT id FROM order_items WHERE order_id=? AND product_id=?",orderId,productId):null;
+    const existing=item?await one(env,"SELECT id FROM reviews WHERE user_id=? AND product_id=? AND order_id=?",user.id,productId,orderId):null;
+    if(!item || existing || rating<1) return fail(req,400);
+    await run(env,"INSERT INTO reviews(id,user_id,product_id,order_id,rating,content,status) VALUES(?,?,?,?,?,?,'pending')",id(),user.id,productId,orderId,rating,String(b.content||"").slice(0,2000));
+    return response(req,{success:true,message:"ส่งรีวิวเพื่อรอตรวจสอบแล้ว"});
+  }
   if(path==="/api/announcements" && method==="GET") {
     const rows=await all(env,"SELECT id,title,slug,excerpt,content_html,content_text,attachments_json,important,featured_home,priority,published_at FROM announcements WHERE status='published' AND (published_at IS NULL OR published_at<=CURRENT_TIMESTAMP) ORDER BY important DESC,featured_home DESC,priority DESC,published_at DESC LIMIT 100");
     return response(req,rows.map(a=>({...a,attachments:jsonParse(a.attachments_json,[])})));
