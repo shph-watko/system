@@ -231,6 +231,10 @@ async function getFile(env,fileId,user,inline,announcementId) {
     const products=await all(env,"SELECT id,images_json FROM products WHERE status='active'");
     allowed=products.some(p=>jsonParse(p.images_json,[]).some(x=>x.id===fileId));
   }
+  if(!allowed && user) {
+    const proofs=await all(env,"SELECT w.proof_key,a.user_id FROM withdrawals w JOIN agents a ON a.id=w.agent_id WHERE w.proof_key IS NOT NULL");
+    allowed=proofs.some(x=>x.proof_key===fileId && x.user_id===user.id);
+  }
   if(!allowed) return null;
   const obj=await env.FILES.get(f.object_key);
   if(!obj) return null;
@@ -436,7 +440,7 @@ async function adminAction(req,env,user,ctx,section,rest) {
     const b=await bodyJson(req), wid=rest[0], status=b.action==="paid"?"paid":b.action==="reject"?"rejected":b.action==="approve"?"approved":null;
     if(!status) return fail(req,400);
     const w=await one(env,"SELECT * FROM withdrawals WHERE id=?",wid); if(!w) return fail(req,404);
-    await run(env,"UPDATE withdrawals SET status=?,note=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",status,String(b.note||"").slice(0,300),wid);
+    await run(env,"UPDATE withdrawals SET status=?,note=?,proof_key=COALESCE(?,proof_key),updated_at=CURRENT_TIMESTAMP WHERE id=?",status,String(b.note||"").slice(0,300),b.proof_key||null,wid);
     if(status==="paid") {
       await run(env,"UPDATE commissions SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE agent_id=? AND status='reserved'",w.agent_id);
     } else if(status==="rejected") {
