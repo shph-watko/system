@@ -838,7 +838,8 @@ async function api(req,env,ctx) {
     const q=String(url.searchParams.get("q")||"").slice(0,80), cat=url.searchParams.get("category");
     const rows=await all(env,"SELECT p.*,c.name category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.status='active' AND (?='' OR p.name LIKE '%'||?||'%' OR p.description LIKE '%'||?||'%') AND (? IS NULL OR p.category_id=? OR c.slug=?) ORDER BY p.featured DESC,p.created_at DESC LIMIT 100",q,q,q,cat,cat,cat);
     let viewerAgent=null;
-    if(user) viewerAgent=await one(env,"SELECT id FROM agents WHERE user_id=? AND status='approved'",user.id);
+    const viewer=await currentUser(req,env);
+    if(viewer) viewerAgent=await one(env,"SELECT id FROM agents WHERE user_id=? AND status='approved'",viewer.id);
     if(viewerAgent) rows.forEach(p=>applyAgentProductPrice(p,viewerAgent));
     return response(req,rows);
   }
