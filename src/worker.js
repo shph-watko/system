@@ -29,7 +29,7 @@ function isOwner(user,env) { return !!user && (user.role==="owner" || csv(env.AD
 function isStaff(user,env) { return !!user && (["owner","admin","finance","game_operator","support","products"].includes(user.role) || isOwner(user,env)); }
 function can(user,section,env) {
   if (isOwner(user,env) || user?.role==="admin") return true;
-  const map={payments:["finance"],withdrawals:["finance"],commissions:["finance"],reports:["finance"],games:["game_operator"],orders:["game_operator","support","finance"],members:["support"],support:["support"],products:["products"],options:["products"],stock:["products"],categories:["products"],announcements:["support"],files:["products","support"]};
+  const map={dashboard:["finance","game_operator","support","products"],payments:["finance"],withdrawals:["finance"],commissions:["finance"],reports:["finance"],games:["game_operator"],orders:["game_operator","support","finance"],members:["support"],support:["support"],products:["products"],options:["products"],stock:["products"],categories:["products"],announcements:["support"],files:["products","support"]};
   return (map[section]||[]).includes(user?.role);
 }
 async function currentUser(req,env) {
@@ -199,6 +199,9 @@ async function authCallback(req,env) {
       await run(env,"UPDATE users SET email=?,name=?,avatar_url=?,role=?,last_login_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?",email,profile.name||user.name,profile.picture||user.avatar_url||"",role,user.id);
       user=await one(env,"SELECT * FROM users WHERE id=?",user.id);
     } else {
+      const regRow=await one(env,"SELECT value_json FROM settings WHERE key='storefront'");
+      const reg=jsonParse(regRow?.value_json,{allow_registration:true});
+      if(reg.allow_registration===false) throw new Error("registration_closed");
       const uid=id();
       await run(env,"INSERT INTO users(id,google_sub,email,name,avatar_url,role,last_login_at) VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP)",uid,profile.sub,email,profile.name||"สมาชิก",profile.picture||"",admin?"owner":"member");
       user=await one(env,"SELECT * FROM users WHERE id=?",uid);
@@ -684,7 +687,9 @@ async function api(req,env,ctx) {
   }
   if(path==="/api/notifications" && method==="GET") {
     if(!user) return fail(req,401);
-    const rows=await all(env,"SELECT * FROM notifications WHERE user_id=? OR target_role='all' OR target_role=? ORDER BY created_at DESC LIMIT 100",user.id,isOwner(user,env)?"owner":(user.role||"member"));
+    const agent=await one(env,"SELECT id FROM agents WHERE user_id=? AND status='approved'",user.id);
+    const role=user.role||"member";
+    const rows=await all(env,"SELECT * FROM notifications WHERE user_id=? OR target_role='all' OR target_role=? OR (?=1 AND target_role='agent') ORDER BY created_at DESC LIMIT 100",user.id,isOwner(user,env)?"owner":role,agent?1:0);
     return response(req,rows);
   }
   if(path.startsWith("/api/notifications/") && method==="POST") {
@@ -707,6 +712,8 @@ async function api(req,env,ctx) {
     if(!user) return fail(req,401);
     const old=await one(env,"SELECT id FROM agents WHERE user_id=?",user.id);
     if(old) return response(req,{success:true});
+    const storeCfg=await one(env,"SELECT value_json FROM settings WHERE key='storefront'");
+    if(jsonParse(storeCfg?.value_json,{allow_agents:true}).allow_agents===false) return fail(req,403);
     const b=await bodyJson(req), code="OR"+rand(4).toUpperCase();
     const aid=id();
     await run(env,"INSERT INTO agents(id,user_id,code,status,payout_details_json) VALUES(?,?,?,'pending',?)",aid,user.id,code,JSON.stringify(b.payout||{}));
