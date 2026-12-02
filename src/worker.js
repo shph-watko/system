@@ -275,17 +275,18 @@ async function createOrder(req,env,user,ctx) {
     const qty=Math.max(1,Math.min(50,Number(item.qty)||1));
     if(!p) return fail(req,400);
     let unit=Number(p.sale_price!==null?p.sale_price:p.price), optionName="";
+    let selectedOption=null;
     if(item.optionId) {
-      const op=await one(env,"SELECT * FROM product_options WHERE id=? AND product_id=?",item.optionId,p.id);
-      if(!op) return fail(req,400);
-      unit=Number(op.price); optionName=op.label;
+      selectedOption=await one(env,"SELECT * FROM product_options WHERE id=? AND product_id=?",item.optionId,p.id);
+      if(!selectedOption || (selectedOption.stock>0 && selectedOption.stock<qty)) return fail(req,400);
+      unit=Number(selectedOption.price); optionName=selectedOption.label;
     }
     if(p.stock>0 && p.stock<qty) return fail(req,400);
     const amount=unit*qty; subtotal+=amount;
     const fields=jsonParse(p.requires_fields_json,[]);
     const entered=item.fields||{};
     if(fields.some(f=>f.required && !String(entered[f.key]||"").trim())) return fail(req,400);
-    resolved.push({p,qty,unit,amount,optionName,entered});
+    resolved.push({p,qty,unit,amount,optionName,entered,optionId:selectedOption?.id||null});
   }
   let coupon=null, discount=0;
   if(b.coupon) {
@@ -300,7 +301,7 @@ async function createOrder(req,env,user,ctx) {
   const oid=id(), orderNo="OR"+new Date().toISOString().slice(2,10).replace(/-/g,"")+rand(3).toUpperCase();
   const total=Math.max(0,Math.round((subtotal-discount)*100)/100);
   await run(env,"INSERT INTO orders(id,order_no,user_id,subtotal,discount,total,status,payment_status,agent_id,coupon_id,customer_note) VALUES(?,?,?,?,?,?,'pending_payment','unpaid',?,?,?)",oid,orderNo,user.id,subtotal,discount,total,agent?.id||null,coupon?.id||null,String(b.note||"").slice(0,500));
-  for(const r of resolved) await run(env,"INSERT INTO order_items(id,order_id,product_id,name,option_name,qty,unit_price,amount,fields_json) VALUES(?,?,?,?,?,?,?,?,?)",id(),oid,r.p.id,r.p.name,r.optionName,r.qty,r.unit,r.amount,JSON.stringify(r.entered));
+  for(const r of resolved) await run(env,"INSERT INTO order_items(id,order_id,product_id,name,option_name,qty,unit_price,amount,fields_json,option_id) VALUES(?,?,?,?,?,?,?,?,?,?)",id(),oid,r.p.id,r.p.name,r.optionName,r.qty,r.unit,r.amount,JSON.stringify(r.entered),r.optionId);
   if(coupon) {
     await run(env,"UPDATE coupons SET used_count=used_count+1 WHERE id=?",coupon.id);
     await run(env,"INSERT INTO coupon_uses(id,coupon_id,user_id,order_id) VALUES(?,?,?,?)",id(),coupon.id,user.id,oid);
@@ -349,7 +350,8 @@ async function adminAction(req,env,user,ctx,section,rest) {
       await run(env,"INSERT INTO fulfillments(id,order_id,admin_id,kind,status,note,delivered_text) VALUES(?,?,?,?,?,?,?)",id(),oid,user.id,kind,next[0],String(b.note||"").slice(0,500),String(b.delivered_text||"").slice(0,2000));
       if(action==="complete" && o.status!=="completed") {
         await run(env,"UPDATE users SET lifetime_spend=lifetime_spend+?,points=points+? WHERE id=?",o.total,Math.floor(o.total),o.user_id);
-        await run(env,"UPDATE products SET stock=CASE WHEN stock>0 THEN MAX(0,stock-COALESCE((SELECT SUM(qty) FROM order_items WHERE order_id=? AND product_id=products.id),0)) ELSE stock END WHERE id IN (SELECT product_id FROM order_items WHERE order_id=? AND product_id IS NOT NULL)",oid,oid);
+        await run(env,"UPDATE products SET stock=CASE WHEN stock>0 THEN MAX(0,stock-COALESCE((SELECT SUM(qty) FROM order_items WHERE order_id=? AND product_id=products.id AND option_id IS NULL),0)) ELSE stock END WHERE id IN (SELECT product_id FROM order_items WHERE order_id=? AND product_id IS NOT NULL AND option_id IS NULL)",oid,oid);
+        await run(env,"UPDATE product_options SET stock=CASE WHEN stock>0 THEN MAX(0,stock-COALESCE((SELECT SUM(qty) FROM order_items WHERE order_id=? AND option_id=product_options.id),0)) ELSE stock END WHERE id IN (SELECT option_id FROM order_items WHERE order_id=? AND option_id IS NOT NULL)",oid,oid);
         if(o.agent_id) {
           const a=await one(env,"SELECT commission_rate,commission_fixed FROM agents WHERE id=?",o.agent_id);
           const rate=Number(a?.commission_rate||0), fixed=Number(a?.commission_fixed||0);
@@ -431,6 +433,21 @@ async function adminAction(req,env,user,ctx,section,rest) {
     await audit(env,user,"update","agent",rest[0],{status});
     return response(req,{success:true});
   }
+  if(section==="members" && rest[0]) {
+    const b=await bodyJson(req);
+    await run(env,"UPDATE users SET name=?,phone=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",String(b.name||"").slice(0,80),String(b.phone||"").slice(0,40),b.status==="inactive"?"inactive":"active",rest[0]);
+    await audit(env,user,"update","member",rest[0],{status:b.status});
+    return response(req,{success:true});
+  }
+  if(section==="tiers") {
+    const b=await bodyJson(req), tid=rest[0]||id();
+    if(req.method==="DELETE" && rest[0]) { await run(env,"DELETE FROM tiers WHERE id=?",tid); return response(req,{success:true}); }
+    if(req.method==="POST" || req.method==="PATCH" || req.method==="PUT") {
+      if(rest[0]) await run(env,"UPDATE tiers SET name=?,min_spend=?,discount_percent=?,benefits_json=?,sort_order=? WHERE id=?",String(b.name||"").slice(0,50),Number(b.min_spend||0),Number(b.discount_percent||0),JSON.stringify(b.benefits||[]),Number(b.sort_order||0),tid);
+      else await run(env,"INSERT INTO tiers(id,name,min_spend,discount_percent,benefits_json,sort_order) VALUES(?,?,?,?,?,?)",tid,String(b.name||"ระดับสมาชิก"),Number(b.min_spend||0),Number(b.discount_percent||0),JSON.stringify(b.benefits||[]),Number(b.sort_order||0));
+      return response(req,{success:true,id:tid});
+    }
+  }
   if(section==="team" && rest[0]) {
     if(!isOwner(user,env)) return fail(req,403);
     const b=await bodyJson(req);
@@ -458,11 +475,11 @@ async function adminAction(req,env,user,ctx,section,rest) {
     if(b.user_id) {
       await run(env,"INSERT INTO notifications(id,user_id,title,message,link) VALUES(?,?,?,?,?)",id(),b.user_id,title,message,String(b.link||""));
       const targetUser=await one(env,"SELECT email FROM users WHERE id=?",b.user_id);
-      if(targetUser?.email) sendMailLater(env,ctx,targetUser.email,title,message,"",b.user_id);
+      if(targetUser?.email && b.send_email!==false) sendMailLater(env,ctx,targetUser.email,title,message,"",b.user_id);
     } else {
-      await run(env,"INSERT INTO notifications(id,target_role,title,message,link) VALUES(?,?,?,?,?)",id(),target==="all"?"member":target,title,message,String(b.link||""));
-      const recipients=target==="all"?await all(env,"SELECT email FROM users WHERE status='active'"):await all(env,"SELECT email FROM users WHERE role=?",target);
-      for(const recipient of recipients) sendMailLater(env,ctx,recipient.email,title,message,"",null);
+      await run(env,"INSERT INTO notifications(id,target_role,title,message,link) VALUES(?,?,?,?,?)",id(),target,title,message,String(b.link||""));
+      const recipients=target==="all"?await all(env,"SELECT email FROM users WHERE status='active'"):target==="agent"?await all(env,"SELECT u.email FROM users u JOIN agents a ON a.user_id=u.id WHERE a.status='approved'"):await all(env,"SELECT email FROM users WHERE role=? AND status='active'",target);
+      if(b.send_email!==false) for(const recipient of recipients) sendMailLater(env,ctx,recipient.email,title,message,"",null);
     }
     await audit(env,user,"create","notification",null,{title,target});
     return response(req,{success:true});
@@ -499,7 +516,8 @@ async function adminGet(req,env,user,section) {
     case "categories": rows=await all(env,"SELECT * FROM categories ORDER BY sort_order"); break;
     case "stock": rows=await all(env,"SELECT id,name,sku,product_type,stock,status FROM products ORDER BY stock ASC"); break;
     case "games": rows=await all(env,"SELECT o.id,o.order_no,o.status,o.payment_status,o.created_at,u.name customer_name,oi.name product_name,oi.fields_json,oi.qty FROM orders o JOIN users u ON u.id=o.user_id JOIN order_items oi ON oi.order_id=o.id JOIN products p ON p.id=oi.product_id WHERE p.product_type='game' ORDER BY o.created_at DESC LIMIT 300"); break;
-    case "members": rows=await all(env,"SELECT id,email,name,avatar_url,role,status,phone,points,lifetime_spend,created_at,last_login_at FROM users ORDER BY created_at DESC LIMIT 500"); break;
+    case "members": rows=await all(env,"SELECT id,email,name,avatar_url,role,status,phone,points,lifetime_spend,tier_id,created_at,last_login_at FROM users ORDER BY created_at DESC LIMIT 500"); break;
+    case "tiers": rows=await all(env,"SELECT * FROM tiers ORDER BY sort_order,min_spend"); break;
     case "agents": rows=await all(env,"SELECT a.*,u.name,u.email,u.phone FROM agents a JOIN users u ON u.id=a.user_id ORDER BY a.created_at DESC"); break;
     case "commissions": rows=await all(env,"SELECT c.*,a.code,u.name agent_name,o.order_no FROM commissions c JOIN agents a ON a.id=c.agent_id JOIN users u ON u.id=a.user_id JOIN orders o ON o.id=c.order_id ORDER BY c.created_at DESC LIMIT 500"); break;
     case "withdrawals": rows=await all(env,"SELECT w.*,a.code,u.name agent_name,u.email FROM withdrawals w JOIN agents a ON a.id=w.agent_id JOIN users u ON u.id=a.user_id ORDER BY w.created_at DESC"); break;
@@ -568,7 +586,9 @@ async function api(req,env,ctx) {
   if(path==="/api/me" && method==="GET") {
     const u=await currentUser(req,env); if(!u) return response(req,{user:null});
     const {google_sub,password_hash,...safe}=u;
-    return response(req,{user:safe});
+    const tier=await one(env,"SELECT * FROM tiers WHERE min_spend<=? ORDER BY min_spend DESC LIMIT 1",Number(u.lifetime_spend||0));
+    if(tier && tier.id!==u.tier_id) { await run(env,"UPDATE users SET tier_id=? WHERE id=?",tier.id,u.id); safe.tier_id=tier.id; }
+    return response(req,{user:{...safe,tier:tier||null}});
   }
   if(path==="/api/me" && method==="PATCH") {
     const u=await requireUser(req,env); if(!u) return fail(req,401);
@@ -620,7 +640,7 @@ async function api(req,env,ctx) {
   }
   if(path==="/api/notifications" && method==="GET") {
     if(!user) return fail(req,401);
-    const rows=await all(env,"SELECT * FROM notifications WHERE user_id=? OR target_role=? ORDER BY created_at DESC LIMIT 100",user.id,isOwner(user,env)?"owner":"");
+    const rows=await all(env,"SELECT * FROM notifications WHERE user_id=? OR target_role='all' OR target_role=? ORDER BY created_at DESC LIMIT 100",user.id,isOwner(user,env)?"owner":(user.role||"member"));
     return response(req,rows);
   }
   if(path.startsWith("/api/notifications/") && method==="POST") {
