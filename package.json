@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "db": "wrangler d1 execute ormorstore-db --remote --file=./migrations/0001_init.sql"
+    "db:init": "wrangler d1 execute ormorstore-db --remote --file=./migrations/0001_init.sql",
+    "db:options": "wrangler d1 execute ormorstore-db --remote --file=./migrations/0002_order_item_options.sql"
   }
 }
