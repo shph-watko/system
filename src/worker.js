@@ -3,7 +3,7 @@ import { connect } from "cloudflare:sockets";
 
 const APP_NAME = "ORmorstore";
 
-const SERVICE_WORKER_SOURCE = String.raw`const APP_ICON="/app-icon.webp?v=20261202";
+const SERVICE_WORKER_SOURCE = String.raw`const APP_ICON="/app-icon.webp?v=20261203";
 self.addEventListener("install",event=>{self.skipWaiting()});
 self.addEventListener("activate",event=>{event.waitUntil(self.clients.claim())});
 self.addEventListener("push",event=>{
@@ -985,8 +985,8 @@ export default {
     try {
       const url=new URL(req.url);
       if(url.pathname==="/sw.js") return new Response(SERVICE_WORKER_SOURCE,{headers:{"Content-Type":"application/javascript; charset=utf-8","Cache-Control":"no-cache","Service-Worker-Allowed":"/","X-Content-Type-Options":"nosniff"}});
-      if(url.pathname==="/manifest.webmanifest") return new Response(JSON.stringify({id:"/",name:"ORmorstore",short_name:"ORmorstore",description:"ORmorstore Digital Goods Store",start_url:"/?source=pwa",scope:"/",display:"standalone",orientation:"portrait-primary",background_color:"#fffaf0",theme_color:"#edf6fa",categories:["shopping"],icons:[{src:"/app-icon.webp?v=20261202",sizes:"256x256",type:"image/webp",purpose:"any maskable"}]}),{headers:{"Content-Type":"application/manifest+json; charset=utf-8","Cache-Control":"public, max-age=3600"}});
-      if(url.pathname==="/icon.svg") return new Response(PWA_ICON,{headers:{"Content-Type":"image/svg+xml","Cache-Control":"public, max-age=86400"}});
+      if(url.pathname==="/manifest.webmanifest") return new Response(JSON.stringify({id:"/",name:"ORmorstore",short_name:"ORmorstore",description:"ORmorstore Digital Goods Store",start_url:"/?source=pwa",scope:"/",display:"standalone",orientation:"portrait-primary",background_color:"#fffaf0",theme_color:"#edf6fa",categories:["shopping"],icons:[{src:"/app-icon.webp?v=20261203",sizes:"256x256",type:"image/webp",purpose:"any maskable"}]}),{headers:{"Content-Type":"application/manifest+json; charset=utf-8","Cache-Control":"no-store"}});
+      if(url.pathname==="/icon.svg" || url.pathname==="/favicon.ico") return Response.redirect(new URL("/app-icon.webp?v=20261203",url),302);
       if(url.pathname==="/app-icon.webp") { const obj=await env.FILES.get("public/ormorstore-app-icon.webp"); if(!obj) return new Response("Not found",{status:404}); return new Response(obj.body,{headers:{"Content-Type":"image/webp","Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff"}}); }
       if(url.pathname==="/auth/google") return authStart(req,env);
       if(url.pathname==="/auth/callback") return authCallback(req,env,ctx);
