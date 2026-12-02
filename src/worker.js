@@ -258,7 +258,7 @@ async function upload(env,file,owner) {
 async function publicHome(req,env) {
   const products=await all(env,"SELECT p.*,c.name AS category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.status='active' ORDER BY p.featured DESC,p.bestseller DESC,p.created_at DESC LIMIT 12");
   const categories=await all(env,"SELECT * FROM categories WHERE is_active=1 ORDER BY sort_order");
-  const announcements=await all(env,"SELECT id,title,slug,excerpt,important,featured_home,priority,published_at,attachments_json FROM announcements WHERE status='published' AND (published_at IS NULL OR published_at<=CURRENT_TIMESTAMP) ORDER BY important DESC,featured_home DESC,priority DESC,published_at DESC LIMIT 8");
+  const announcements=await all(env,"SELECT id,title,slug,excerpt,important,featured_home,priority,published_at,attachments_json FROM announcements WHERE status='published' AND featured_home=1 AND (published_at IS NULL OR published_at<=CURRENT_TIMESTAMP) ORDER BY important DESC,priority DESC,published_at DESC LIMIT 8");
   const referral=new URL(req.url).searchParams.get("ref");
   let refCookie="";
   if(referral) { const a=await one(env,"SELECT id FROM agents WHERE code=? AND status='approved'",referral); if(a) refCookie=cookie("orm_ref",referral,{secure:new URL(req.url).protocol==="https:",maxAge:30*86400}); }
@@ -308,15 +308,18 @@ async function createOrder(req,env,user,ctx) {
     const matchingProduct=resolved.some(x=>!coupon?.product_id || x.p.id===coupon.product_id);
     const matchingCategory=resolved.some(x=>!coupon?.category_id || x.p.category_id===coupon.category_id);
     if(!coupon || alreadyUsed || (coupon.max_uses && coupon.used_count>=coupon.max_uses) || (coupon.starts_at && coupon.starts_at>new Date().toISOString()) || (coupon.ends_at && coupon.ends_at<new Date().toISOString()) || subtotal<coupon.min_total || !matchingProduct || !matchingCategory) return fail(req,400);
-    if(coupon.discount_type==="percent") discount=subtotal*Number(coupon.discount_value)/100;
-    else discount=Number(coupon.discount_value);
-    discount=Math.max(0,Math.min(subtotal,discount));
+    const eligibleSubtotal=resolved.filter(x=>(!coupon.product_id || x.p.id===coupon.product_id) && (!coupon.category_id || x.p.category_id===coupon.category_id)).reduce((sum,x)=>sum+x.amount,0);
+    if(eligibleSubtotal<=0) return fail(req,400);
+    if(coupon.discount_type==="percent") discount=eligibleSubtotal*Number(coupon.discount_value)/100;
+    else discount=Math.min(eligibleSubtotal,Number(coupon.discount_value));
+    discount=Math.max(0,Math.min(eligibleSubtotal,discount));
   }
   const tier=await one(env,"SELECT * FROM tiers WHERE min_spend<=? ORDER BY min_spend DESC LIMIT 1",Number(user.lifetime_spend||0));
   const tierDiscount=Number(tier?.discount_percent||0)>0?subtotal*Number(tier.discount_percent)/100:0;
   discount=Math.min(subtotal,discount+tierDiscount);
   const ref=parseCookies(req.headers.get("Cookie")).orm_ref;
   const agent=ref?await one(env,"SELECT id FROM agents WHERE code=? AND status='approved'",ref):null;
+  if(coupon?.agent_id && coupon.agent_id!==agent?.id) return fail(req,400);
   const oid=id(), orderNo="OR"+new Date().toISOString().slice(2,10).replace(/-/g,"")+rand(3).toUpperCase();
   const total=Math.max(0,Math.round((subtotal-discount)*100)/100);
   await run(env,"INSERT INTO orders(id,order_no,user_id,subtotal,discount,total,status,payment_status,agent_id,coupon_id,customer_note) VALUES(?,?,?,?,?,?,'pending_payment','unpaid',?,?,?)",oid,orderNo,user.id,subtotal,discount,total,agent?.id||null,coupon?.id||null,String(b.note||"").slice(0,500));
