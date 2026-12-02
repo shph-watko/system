@@ -471,6 +471,8 @@ function renderAdminSection(app){
  const s=state.adminSection,d=state.adminData;
  const meta=adminMenu.find(x=>x[0]===s)||[s,'file',s,''];
  if(s==='settings'){app.innerHTML=settingsPage(d);return}
+ if(s==='emails'){app.innerHTML=emailAdminPage(Array.isArray(d)?d:[]);return}
+ if(s==='notifications'){app.innerHTML=notificationAdminPage(Array.isArray(d)?d:[]);return}
  if(s==='announcements'){app.innerHTML=annAdminPage(Array.isArray(d)?d:[]);return}
  if(s==='dashboard'){state.view='admin';renderAdminHome(app);return}
  if(s==='reports'){app.innerHTML=reportsPage(d||{});return}
@@ -618,6 +620,22 @@ async function saveSettings(){
  };
  try{await api('/api/admin/settings',{method:'POST',body:b});toast('บันทึกการตั้งค่าแล้ว')}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
 }
+
+function emailAdminPage(rows){
+ return '<div class="page-head"><div><button class="link-btn" onclick="adminBack()">'+ico('back')+' กลับหน้าเมนู</button><h1 style="margin-top:9px">การแจ้งเตือนทางอีเมล</h1><p>ทดสอบการส่ง ตั้งค่ารูปแบบข้อความ และตรวจสอบประวัติ</p></div></div><div class="panel"><h3>ทดสอบการส่งอีเมล</h3><div class="form-grid"><div class="field"><label>ส่งถึงอีเมล</label><input id="testEmailTo" placeholder="owner@example.com"></div><div class="field"><label>หัวข้อ</label><input id="testEmailSubject" value="ทดสอบอีเมล ORmorstore"></div></div><div class="field"><label>ข้อความ</label><textarea id="testEmailMessage">นี่คือข้อความทดสอบจาก ORmorstore</textarea></div><button class="btn btn-primary" onclick="testEmail()">ส่งอีเมลทดสอบ</button></div><div class="panel section"><h3>รูปแบบอีเมลพื้นฐาน</h3><p class="small muted">ใช้ตัวแปร {{subject}}, {{message}} และ {{order_no}} ในข้อความได้</p><div class="field"><label>หัวข้ออีเมล</label><input id="emailTemplateSubject" value="{{subject}}"></div><div class="field"><label>เนื้อหาอีเมล</label><textarea id="emailTemplateBody" style="min-height:110px">{{message}}</textarea></div><button class="btn btn-primary" onclick="saveEmailTemplate()">บันทึกรูปแบบอีเมล</button><p class="small muted">ข้อมูลบัญชี Gmail และ App Password ต้องตั้งเป็นค่าลับในบริการของร้าน ไม่แสดงในหน้านี้</p></div><div class="panel section"><h3>ประวัติการส่ง</h3>'+adminTable('emails',rows)+'</div>';
+}
+async function testEmail(){try{const r=await api('/api/admin/email-test',{method:'POST',body:{to:$('#testEmailTo').value,subject:$('#testEmailSubject').value,message:$('#testEmailMessage').value}});toast(r.message||'ส่งอีเมลแล้ว');loadAdmin('emails')}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}}
+async function saveEmailTemplate(){try{await api('/api/admin/settings',{method:'POST',body:{email_templates:{subject:$('#emailTemplateSubject').value,body:$('#emailTemplateBody').value}}});toast('บันทึกรูปแบบอีเมลแล้ว')}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}}
+function notificationAdminPage(rows){
+ return '<div class="page-head"><div><button class="link-btn" onclick="adminBack()">'+ico('back')+' กลับหน้าเมนู</button><h1 style="margin-top:9px">จัดการการแจ้งเตือน</h1><p>ส่งข่าวสารถึงสมาชิกทั้งหมดหรือเลือกกลุ่มผู้รับ</p></div><button class="btn btn-primary btn-sm" onclick="composeNotification()">'+ico('plus')+' สร้างการแจ้งเตือน</button></div><div class="panel"><h3>ประวัติการแจ้งเตือน</h3>'+adminTable('notifications',rows)+'</div>';
+}
+function composeNotification(){
+ openModal('สร้างการแจ้งเตือน','<div class="field"><label>หัวข้อ</label><input id="noticeTitle"></div><div class="field"><label>ข้อความ</label><textarea id="noticeMessage"></textarea></div><div class="field"><label>กลุ่มผู้รับ</label><select id="noticeTarget"><option value="all">สมาชิกทั้งหมด</option><option value="owner">เจ้าของร้าน</option><option value="agent">ตัวแทน</option></select></div><div class="field"><label>ลิงก์เมื่อกด (ไม่บังคับ)</label><input id="noticeLink" placeholder="/orders หรือ /updates"></div><label class="small"><input type="checkbox" id="noticeSendEmail" checked> ส่งแจ้งเตือนทางอีเมลด้วย</label>','<button class="btn btn-soft" onclick="closeModal()">ยกเลิก</button><button class="btn btn-primary" onclick="submitNotification()">ส่งการแจ้งเตือน</button>');
+}
+async function submitNotification(){
+ try{await api('/api/admin/notifications',{method:'POST',body:{title:$('#noticeTitle').value,message:$('#noticeMessage').value,target:$('#noticeTarget').value,link:$('#noticeLink').value,send_email:$('#noticeSendEmail').checked}});closeModal();toast('ส่งการแจ้งเตือนแล้ว');loadAdmin('notifications')}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
+}
+
 function reportsPage(d){
  const daily=d.daily||[],max=Math.max(1,...daily.map(x=>Number(x.sales||0)));
  return '<div class="page-head"><div><button class="link-btn" onclick="adminBack()">'+ico('back')+' กลับหน้าเมนู</button><h1 style="margin-top:9px">รายงานและสถิติ</h1><p>สรุปยอดขาย รายการสินค้า และผลการดำเนินงาน</p></div></div><div class="panel"><h3>ยอดขายรายวัน (30 วันล่าสุด)</h3><div class="stack">'+daily.map(x=>'<div class="row" style="gap:10px"><span class="small muted" style="width:85px">'+esc(x.day)+'</span><div style="height:9px;background:#e9f1f4;border-radius:99px;flex:1;overflow:hidden"><div style="height:100%;width:'+Math.max(2,Number(x.sales||0)/max*100)+'%;background:#8bb6cc;border-radius:99px"></div></div><b class="small" style="width:105px;text-align:right">'+money(x.sales)+'</b></div>').join('')||'<div class="empty">ยังไม่มีข้อมูลยอดขาย</div>'+'</div></div><div class="grid-2 section"><div class="panel"><h3>สินค้าขายดี</h3>'+(d.byProduct||[]).map(x=>'<div class="row-between small" style="padding:8px 0;border-bottom:1px solid var(--line)"><span>'+esc(x.name)+'</span><b>'+x.quantity+' ชิ้น · '+money(x.sales)+'</b></div>').join('')+'</div><div class="panel"><h3>ยอดขายตามหมวดหมู่</h3>'+(d.byCategory||[]).map(x=>'<div class="row-between small" style="padding:8px 0;border-bottom:1px solid var(--line)"><span>'+esc(x.name||'ไม่ระบุ')+'</span><b>'+money(x.sales)+'</b></div>').join('')+'</div></div>';
