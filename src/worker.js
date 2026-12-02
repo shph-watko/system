@@ -603,7 +603,7 @@ async function adminAction(req,env,user,ctx,section,rest) {
     const table={products:"products",categories:"categories",coupons:"coupons",pages:"store_pages"}[section];
     const restId=rest[0], verb=req.method, b=verb==="DELETE"?{}:await bodyJson(req);
     const columns={
-      products:["name","sku","slug","category_id","description","images_json","product_type","price","sale_price","cost","stock","requires_fields_json","option_groups_json","delivery_method","duration","terms","status","featured","bestseller","commission_rate"],
+      products:["name","sku","slug","category_id","description","images_json","delivery_files_json","product_type","price","sale_price","cost","stock","requires_fields_json","option_groups_json","delivery_method","duration","terms","status","featured","bestseller","commission_rate"],
       categories:["name","slug","description","sort_order","is_active"],
       coupons:["code","discount_type","discount_value","min_total","max_uses","starts_at","ends_at","category_id","product_id","agent_id","is_active"],
       pages:["slug","title","content_html"]
