@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#edf6fa">
+<meta name="description" content="ORmorstore Digital Goods Store">
+<meta name="application-name" content="ORmorstore">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ORmorstore">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
 <title>ORmorstore — Digital Store</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -295,8 +303,9 @@ function navRender(){
  $('#topAvatar').src=state.user?.avatar_url||'';$('#topAvatar').style.display=state.user?.avatar_url?'block':'none';
 }
 function go(view){state.view=view;render();window.scrollTo({top:0,behavior:'smooth'});navRender();if(view==='shop'){api('/api/products').then(rows=>{if(state.view==='shop'){state.products=rows;render()}}).catch(()=>toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error'))}}
+async function registerStoreServiceWorker(){if(!('serviceWorker' in navigator))return null;try{return await navigator.serviceWorker.register('/sw.js',{scope:'/'})}catch{return null}}
 async function init(){
- try{await api('/api/csrf');const me=await api('/api/me');state.user=me.user;const referral=new URLSearchParams(location.search).get('ref');const home=await api('/api/home'+(referral?'?ref='+encodeURIComponent(referral):''));state.home=home;state.products=home.products||[];state.categories=home.categories||[];state.announcements=home.announcements||[];state.pages=await api('/api/pages');const n=state.user?await api('/api/notifications'):[];$('#noticeDot').classList.toggle('hidden',!Array.isArray(n)||!n.some(x=>!x.read_at));}
+ try{await registerStoreServiceWorker();await api('/api/csrf');const me=await api('/api/me');state.user=me.user;const referral=new URLSearchParams(location.search).get('ref');const home=await api('/api/home'+(referral?'?ref='+encodeURIComponent(referral):''));state.home=home;state.products=home.products||[];state.categories=home.categories||[];state.announcements=home.announcements||[];state.pages=await api('/api/pages');const n=state.user?await api('/api/notifications'):[];$('#noticeDot').classList.toggle('hidden',!Array.isArray(n)||!n.some(x=>!x.read_at));}
  catch(e){toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
  saveCart();navRender();render();
 }
@@ -431,9 +440,45 @@ function renderAccount(app){
  const u=state.user;
  app.innerHTML='<div class="page-head"><div><h1>บัญชีของฉัน</h1><p>จัดการโปรไฟล์และบริการสมาชิก</p></div></div><div class="panel"><div class="row"><img class="avatar" style="width:58px;height:58px" src="'+esc(u.avatar_url||'')+'" onerror="this.style.display=\'none\'"><div><b style="font-size:17px">'+esc(u.name)+'</b><div class="small muted">'+esc(u.email)+'</div><span class="pill" style="margin-top:5px">'+esc(u.role)+'</span></div></div><div class="divider"></div><div class="row-between"><div><div class="small muted">ระดับสมาชิก</div><b>'+esc(u.tier?.name||'Member')+'</b></div><div style="text-align:right"><div class="small muted">แต้มสะสม</div><b>'+Number(u.points||0).toLocaleString('th-TH')+'</b></div></div><div class="small muted" style="margin-top:6px">ยอดซื้อสะสม '+money(u.lifetime_spend)+'</div><div class="divider"></div><div class="grid-2"><div class="field"><label>ชื่อที่แสดง</label><input id="profileName" value="'+esc(u.name)+'"></div><div class="field"><label>เบอร์โทรศัพท์</label><input id="profilePhone" value="'+esc(u.phone||'')+'"></div></div><button class="btn btn-primary" onclick="saveProfile()">บันทึกข้อมูล</button></div><section class="section admin-menu">'+[
 ['orders','orders','คำสั่งซื้อ','ติดตามรายการซื้อ'],['wishlist','star','สินค้าที่บันทึก','รายการที่สนใจ'],['notifications','bell','การแจ้งเตือน','ข่าวสารและสถานะ'],['agent','users','ระบบตัวแทน','ยอดขายและค่าคอมมิชชัน'],['support','help','ติดต่อร้าน','ส่งข้อความถึงทีมงาน'],['account','user','ระดับสมาชิก','ยอดซื้อสะสมและสิทธิ์']
-].map(x=>'<button class="admin-link" onclick="go(\''+x[0]+'\')"><span class="category-icon">'+ico(x[1])+'</span><span><strong>'+x[2]+'</strong><small>'+x[3]+'</small></span></button>').join('')+(isStaff()?'<button class="admin-link" onclick="go(\'admin\')"><span class="category-icon">'+ico('admin')+'</span><span><strong>หลังบ้านแอดมิน</strong><small>จัดการร้านค้า</small></span></button>':'')+'</section><button class="btn btn-outline btn-block" style="margin-top:18px" onclick="logout()">ออกจากระบบ</button>';
+].map(x=>'<button class="admin-link" onclick="go(\''+x[0]+'\')"><span class="category-icon">'+ico(x[1])+'</span><span><strong>'+x[2]+'</strong><small>'+x[3]+'</small></span></button>').join('')+(isStaff()?'<button class="admin-link" onclick="go(\'admin\')"><span class="category-icon">'+ico('admin')+'</span><span><strong>หลังบ้านแอดมิน</strong><small>จัดการร้านค้า</small></span></button>':'')+'</section><div class="panel section"><div class="row-between" style="flex-wrap:wrap"><div><b>การแจ้งเตือนบนอุปกรณ์นี้</b><div class="small muted">รับสถานะคำสั่งซื้อและประกาศ แม้ไม่ได้เปิดหน้าเว็บ</div><div id="pushStatusText" class="small muted" style="margin-top:5px">กำลังตรวจสอบอุปกรณ์...</div></div><button class="btn btn-primary btn-sm" id="pushToggle" onclick="toggleWebPush()">เปิด Web Push</button></div></div><button class="btn btn-outline btn-block" style="margin-top:18px" onclick="logout()">ออกจากระบบ</button>';
+ refreshPushButton();
 }
 function isStaff(){return state.user&&['owner','admin','finance','game_operator','support','products'].includes(state.user.role)}
+
+function base64UrlToUint8Array(value){
+ const raw=String(value||'').replace(/-/g,'+').replace(/_/g,'/');
+ const binary=atob(raw+'='.repeat((4-raw.length%4)%4));
+ return Uint8Array.from(binary,c=>c.charCodeAt(0));
+}
+async function refreshPushButton(){
+ const btn=$('#pushToggle'),status=$('#pushStatusText');if(!btn)return;
+ if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){
+  btn.disabled=true;btn.textContent='อุปกรณ์ไม่รองรับ';if(status)status.textContent='เบราว์เซอร์นี้ไม่รองรับ Web Push';return;
+ }
+ try{
+  const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();
+  btn.disabled=false;btn.textContent=sub?'ปิดแจ้งเตือนอุปกรณ์นี้':'เปิด Web Push';
+  if(status)status.textContent=sub?'เปิดรับแจ้งเตือนบนอุปกรณ์นี้แล้ว':('สิทธิ์การแจ้งเตือน: '+Notification.permission);
+ }catch{btn.disabled=true;btn.textContent='เปิด Web Push';if(status)status.textContent='ไม่สามารถตรวจสอบการแจ้งเตือนได้'}
+}
+async function toggleWebPush(){
+ if(!state.user){openLogin();return}
+ if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){toast('อุปกรณ์นี้ไม่รองรับ Web Push','error');return}
+ try{
+  const reg=await navigator.serviceWorker.ready,existing=await reg.pushManager.getSubscription();
+  if(existing){
+   await api('/api/push/subscribe',{method:'DELETE',body:{endpoint:existing.endpoint}});
+   await existing.unsubscribe();toast('ปิดการแจ้งเตือนบนอุปกรณ์นี้แล้ว');refreshPushButton();return;
+  }
+  const permission=Notification.permission==='granted'?'granted':await Notification.requestPermission();
+  if(permission!=='granted'){toast('กรุณาอนุญาตการแจ้งเตือนจากการตั้งค่าเบราว์เซอร์','error');return}
+  const key=await api('/api/push/public-key');if(!key.publicKey){toast('ระบบแจ้งเตือนยังไม่พร้อมใช้งาน','error');return}
+  const subscription=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:base64UrlToUint8Array(key.publicKey)});
+  await api('/api/push/subscribe',{method:'POST',body:subscription.toJSON()});
+  toast('เปิดรับการแจ้งเตือนบนอุปกรณ์นี้แล้ว');refreshPushButton();
+ }catch{toast('ไม่สามารถตั้งค่าการแจ้งเตือนได้ กรุณาตรวจสอบสิทธิ์ของเบราว์เซอร์','error')}
+}
+
 async function saveProfile(){try{await api('/api/me',{method:'PATCH',body:{name:$('#profileName').value,phone:$('#profilePhone').value}});state.user.name=$('#profileName').value;state.user.phone=$('#profilePhone').value;toast('บันทึกข้อมูลเรียบร้อย');render()}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}}
 async function logout(){try{await api('/api/logout',{method:'POST'})}catch{}state.user=null;go('home');location.reload()}
 async function renderNotifications(app){
@@ -779,10 +824,10 @@ function notificationAdminPage(rows){
  return '<div class="page-head"><div><button class="link-btn" onclick="adminBack()">'+ico('back')+' กลับหน้าเมนู</button><h1 style="margin-top:9px">จัดการการแจ้งเตือน</h1><p>ส่งข่าวสารถึงสมาชิกทั้งหมดหรือเลือกกลุ่มผู้รับ</p></div><button class="btn btn-primary btn-sm" onclick="composeNotification()">'+ico('plus')+' สร้างการแจ้งเตือน</button></div><div class="panel"><h3>ประวัติการแจ้งเตือน</h3>'+adminTable('notifications',rows)+'</div>';
 }
 function composeNotification(){
- openModal('สร้างการแจ้งเตือน','<div class="field"><label>หัวข้อ</label><input id="noticeTitle"></div><div class="field"><label>ข้อความ</label><textarea id="noticeMessage"></textarea></div><div class="field"><label>กลุ่มผู้รับ</label><select id="noticeTarget"><option value="all">สมาชิกทั้งหมด</option><option value="owner">เจ้าของร้าน</option><option value="agent">ตัวแทน</option></select></div><div class="field"><label>ลิงก์เมื่อกด (ไม่บังคับ)</label><input id="noticeLink" placeholder="/orders หรือ /updates"></div><label class="small"><input type="checkbox" id="noticeSendEmail" checked> ส่งแจ้งเตือนทางอีเมลด้วย</label>','<button class="btn btn-soft" onclick="closeModal()">ยกเลิก</button><button class="btn btn-primary" onclick="submitNotification()">ส่งการแจ้งเตือน</button>');
+ openModal('สร้างการแจ้งเตือน','<div class="field"><label>หัวข้อ</label><input id="noticeTitle"></div><div class="field"><label>ข้อความ</label><textarea id="noticeMessage"></textarea></div><div class="field"><label>กลุ่มผู้รับ</label><select id="noticeTarget"><option value="all">สมาชิกทั้งหมด</option><option value="owner">เจ้าของร้าน</option><option value="agent">ตัวแทน</option></select></div><div class="field"><label>ลิงก์เมื่อกด (ไม่บังคับ)</label><input id="noticeLink" placeholder="/orders หรือ /updates"></div><div class="row" style="gap:16px;flex-wrap:wrap"><label class="small"><input type="checkbox" id="noticeSendPush" checked> ส่ง Web Push ไปยังอุปกรณ์ที่เปิดรับแจ้งเตือน</label><label class="small"><input type="checkbox" id="noticeSendEmail" checked> ส่งแจ้งเตือนทางอีเมลด้วย</label></div>','<button class="btn btn-soft" onclick="closeModal()">ยกเลิก</button><button class="btn btn-primary" onclick="submitNotification()">ส่งการแจ้งเตือน</button>');
 }
 async function submitNotification(){
- try{await api('/api/admin/notifications',{method:'POST',body:{title:$('#noticeTitle').value,message:$('#noticeMessage').value,target:$('#noticeTarget').value,link:$('#noticeLink').value,send_email:$('#noticeSendEmail').checked}});closeModal();toast('ส่งการแจ้งเตือนแล้ว');loadAdmin('notifications')}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
+ try{await api('/api/admin/notifications',{method:'POST',body:{title:$('#noticeTitle').value,message:$('#noticeMessage').value,target:$('#noticeTarget').value,link:$('#noticeLink').value,send_email:$('#noticeSendEmail').checked,send_push:$('#noticeSendPush').checked}});closeModal();toast('ส่งการแจ้งเตือนแล้ว');loadAdmin('notifications')}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
 }
 
 function exportReportCsv(){const rows=state.adminData?.daily||[];if(!rows.length){toast('ยังไม่มีข้อมูลสำหรับส่งออก');return}const csv='วันที่,จำนวนคำสั่งซื้อ,ยอดขาย\\n'+rows.map(x=>[x.day,x.orders,x.sales].map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\\n');const blob=new Blob(['\\ufeff'+csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='ormorstore-sales-report.csv';a.click();URL.revokeObjectURL(url)}
