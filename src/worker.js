@@ -475,7 +475,8 @@ async function createOrder(req,env,user,ctx) {
     for(const field of fields) {
       if(!field || !field.key) continue;
       const value=String(entered[field.key]??"").trim();
-      if(field.required && !value) return fail(req,400);
+      const conditionalRequired=!!(field.required_if && String(entered[field.required_if.key]??"")===String(field.required_if.value??""));
+      if((field.required || conditionalRequired) && !value) return fail(req,400);
       if(value && field.type==="email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return fail(req,400);
       if(value && ["select","radio"].includes(field.type) && Array.isArray(field.options) && field.options.length && !field.options.includes(value)) return fail(req,400);
     }
