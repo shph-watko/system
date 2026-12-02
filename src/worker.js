@@ -400,14 +400,28 @@ async function upload(env,file,owner) {
   await run(env,"INSERT INTO files(id,owner_id,object_key,original_name,content_type,size) VALUES(?,?,?,?,?,?)",fileId,owner?.id||null,key,file.name,file.type||"application/octet-stream",file.size);
   return {id:fileId,name:file.name,type:file.type||"application/octet-stream",size:file.size,url:"/api/files/"+fileId};
 }
+function applyAgentProductPrice(product,agent) {
+  const agentPrice=Number(product?.agent_price);
+  if(!agent || !Number.isFinite(agentPrice) || agentPrice<0) return product;
+  const publicBase=Number(product.sale_price!==null&&product.sale_price!==undefined?product.sale_price:product.price)||0;
+  product.public_price=publicBase;
+  product.price=agentPrice;
+  product.sale_price=null;
+  product.is_agent_price=true;
+  return product;
+}
 async function publicHome(req,env) {
   const products=await all(env,"SELECT p.*,c.name AS category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.status='active' ORDER BY p.featured DESC,p.bestseller DESC,p.created_at DESC LIMIT 12");
   const categories=await all(env,"SELECT * FROM categories WHERE is_active=1 ORDER BY sort_order");
   const announcements=await all(env,"SELECT id,title,slug,excerpt,important,featured_home,priority,published_at,attachments_json FROM announcements WHERE status='published' AND featured_home=1 AND (published_at IS NULL OR published_at<=CURRENT_TIMESTAMP) ORDER BY important DESC,priority DESC,published_at DESC LIMIT 8");
+  const current=await currentUser(req,env);
+  let viewerAgent=null;
+  if(current) viewerAgent=await one(env,"SELECT id FROM agents WHERE user_id=? AND status='approved'",current.id);
+  if(viewerAgent) products.forEach(p=>applyAgentProductPrice(p,viewerAgent));
   const referral=new URL(req.url).searchParams.get("ref");
   let refCookie="";
   if(referral) { const a=await one(env,"SELECT id FROM agents WHERE code=? AND status='approved'",referral); if(a) refCookie=cookie("orm_ref",referral,{secure:new URL(req.url).protocol==="https:",maxAge:30*86400}); }
-  const out=response(req,{products,categories,announcements,store:await one(env,"SELECT value_json FROM settings WHERE key='store'"),storefront:await one(env,"SELECT value_json FROM settings WHERE key='storefront'")});
+  const out=response(req,{products,categories,announcements,store:await one(env,"SELECT value_json FROM settings WHERE key='store'"),storefront:await one(env,"SELECT value_json FROM settings WHERE key='storefront'"),viewer_agent:!!viewerAgent});
   if(refCookie) out.headers.append("Set-Cookie",refCookie);
   return out;
 }
@@ -438,12 +452,18 @@ async function createOrder(req,env,user,ctx) {
     const p=await one(env,"SELECT * FROM products WHERE id=? AND status='active'",String(item.productId||""));
     const qty=Math.max(1,Math.min(50,Number(item.qty)||1));
     if(!p) return fail(req,400);
-    let unit=Number(p.sale_price!==null?p.sale_price:p.price), optionName="";
+    const isLoggedInAgent=!!loggedInAgent;
+    const publicBase=Number(p.sale_price!==null?p.sale_price:p.price)||0;
+    const agentBase=Number(p.agent_price);
+    const hasAgentPrice=isLoggedInAgent && Number.isFinite(agentBase) && agentBase>=0;
+    let unit=hasAgentPrice?agentBase:publicBase, optionName="";
     let selectedOption=null;
     if(item.optionId) {
       selectedOption=await one(env,"SELECT * FROM product_options WHERE id=? AND product_id=?",item.optionId,p.id);
       if(!selectedOption || (selectedOption.stock>0 && selectedOption.stock<qty)) return fail(req,400);
-      unit=Number(selectedOption.price); optionName=selectedOption.label;
+      const legacyPublicPrice=Number(selectedOption.price)||0;
+      unit=hasAgentPrice?Math.max(0,Math.round((agentBase+(legacyPublicPrice-publicBase))*100)/100):legacyPublicPrice;
+      optionName=selectedOption.label;
     }
     if(p.stock>0 && p.stock<qty) return fail(req,400);
 
@@ -501,7 +521,9 @@ async function createOrder(req,env,user,ctx) {
   const tierDiscount=Number(tier?.discount_percent||0)>0?subtotal*Number(tier.discount_percent)/100:0;
   discount=Math.min(subtotal,discount+tierDiscount);
   const ref=parseCookies(req.headers.get("Cookie")).orm_ref;
-  const agent=ref?await one(env,"SELECT id FROM agents WHERE code=? AND status='approved'",ref):null;
+  const loggedInAgent=await one(env,"SELECT id FROM agents WHERE user_id=? AND status='approved'",user.id);
+  const refAgent=ref?await one(env,"SELECT id FROM agents WHERE code=? AND status='approved'",ref):null;
+  const agent=loggedInAgent||refAgent;
   if(coupon?.agent_id && coupon.agent_id!==agent?.id) return fail(req,400);
   const oid=id(), orderNo="OR"+new Date().toISOString().slice(2,10).replace(/-/g,"")+rand(3).toUpperCase();
   const total=Math.max(0,Math.round((subtotal-discount)*100)/100);
@@ -793,6 +815,9 @@ async function api(req,env,ctx) {
   if(path==="/api/products" && method==="GET") {
     const q=String(url.searchParams.get("q")||"").slice(0,80), cat=url.searchParams.get("category");
     const rows=await all(env,"SELECT p.*,c.name category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.status='active' AND (?='' OR p.name LIKE '%'||?||'%' OR p.description LIKE '%'||?||'%') AND (? IS NULL OR p.category_id=? OR c.slug=?) ORDER BY p.featured DESC,p.created_at DESC LIMIT 100",q,q,q,cat,cat,cat);
+    let viewerAgent=null;
+    if(user) viewerAgent=await one(env,"SELECT id FROM agents WHERE user_id=? AND status='approved'",user.id);
+    if(viewerAgent) rows.forEach(p=>applyAgentProductPrice(p,viewerAgent));
     return response(req,rows);
   }
   if(path==="/api/pages" && method==="GET") {
