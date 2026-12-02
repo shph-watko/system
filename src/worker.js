@@ -282,18 +282,20 @@ async function broadcastNotification(env,ctx,title,message,link) {
 }
 
 function notify(env,ctx,userId,title,message,link,subject) {
-  if(userId) {
-    ctx.waitUntil(pushToUser(env,userId,pushPayload(title,message,link)).catch(()=>{}));
-    return run(env,"INSERT INTO notifications(id,user_id,title,message,link) VALUES(?,?,?,?,?)",id(),userId,title,message,link||"").then(async()=>{
+  const job=(async()=>{
+    if(userId) {
+      await run(env,"INSERT INTO notifications(id,user_id,title,message,link) VALUES(?,?,?,?,?)",id(),userId,title,message,link||"");
       const u=await one(env,"SELECT email FROM users WHERE id=?",userId);
       if(u?.email) sendMailLater(env,ctx,u.email,subject||title,message,"",userId);
-    });
-  }
-  ctx.waitUntil(pushToOwners(env,pushPayload(title,message,link)).catch(()=>{}));
-  return run(env,"INSERT INTO notifications(id,target_role,title,message,link) VALUES(?,?,?,?,?)",id(),"owner",title,message,link||"").then(async()=>{
+      await pushToUser(env,userId,pushPayload(title,message,link));
+      return;
+    }
+    await run(env,"INSERT INTO notifications(id,target_role,title,message,link) VALUES(?,?,?,?,?)",id(),"owner",title,message,link||"");
     const owners=await all(env,"SELECT email FROM users WHERE role IN ('owner','admin') AND status='active'");
     for(const o of owners) sendMailLater(env,ctx,o.email,subject||title,message,"",null);
-  });
+    await pushToOwners(env,pushPayload(title,message,link));
+  })();
+  ctx.waitUntil(job.catch(()=>{}));
 }
 async function authStart(req,env) {
   if(!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return new Response("เกิดข้อผิดพลาด ไม่สามารถทำรายการได้",{status:503});
@@ -664,6 +666,7 @@ async function adminAction(req,env,user,ctx,section,rest) {
         const payload=pushPayload(title,message,b.link);
         if(target==="all") ctx.waitUntil(pushToAll(env,payload).catch(()=>{}));
         else if(target==="agent") ctx.waitUntil(pushToAgents(env,payload).catch(()=>{}));
+        else if(target==="owner") ctx.waitUntil(pushToOwners(env,payload).catch(()=>{}));
         else ctx.waitUntil(pushToRole(env,target,payload).catch(()=>{}));
       }
     }
