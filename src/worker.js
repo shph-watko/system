@@ -510,9 +510,11 @@ async function adminAction(req,env,user,ctx,section,rest) {
     return response(req,{success:true});
   }
   if(section==="support" && rest[0] && req.method==="POST") {
-    const b=await bodyJson(req);
+    const b=await bodyJson(req), ticket=await one(env,"SELECT * FROM support_tickets WHERE id=?",rest[0]);
+    if(!ticket) return fail(req,404);
     await run(env,"INSERT INTO support_messages(id,ticket_id,user_id,message) VALUES(?,?,?,?)",id(),rest[0],user.id,String(b.message||"").slice(0,4000));
     if(b.status) await run(env,"UPDATE support_tickets SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",b.status,rest[0]);
+    await notify(env,ctx,ticket.user_id,"มีการตอบกลับจาก ORmorstore",String(b.message||"ทีมงานตอบกลับคำขอของคุณแล้ว").slice(0,500),"/support","มีการตอบกลับจากร้าน");
     return response(req,{success:true});
   }
   return fail(req,404);
@@ -732,6 +734,23 @@ async function api(req,env,ctx) {
     if(!user) return fail(req,401);
     return response(req,await all(env,"SELECT * FROM support_tickets WHERE user_id=? ORDER BY created_at DESC",user.id));
   }
+  if(path.startsWith("/api/support/") && method==="GET") {
+    if(!user) return fail(req,401);
+    const tid=path.split("/").pop(), ticket=await one(env,"SELECT * FROM support_tickets WHERE id=? AND user_id=?",tid,user.id);
+    if(!ticket) return fail(req,404);
+    const messages=await all(env,"SELECT m.*,u.name sender_name,u.role sender_role FROM support_messages m JOIN users u ON u.id=m.user_id WHERE m.ticket_id=? ORDER BY m.created_at",tid);
+    return response(req,{ticket,messages});
+  }
+  if(path.startsWith("/api/support/") && method==="POST") {
+    if(!user) return fail(req,401);
+    const tid=path.split("/").pop(), ticket=await one(env,"SELECT * FROM support_tickets WHERE id=? AND user_id=?",tid,user.id);
+    if(!ticket || ticket.status==="closed") return fail(req,400);
+    const b=await bodyJson(req); if(!String(b.message||"").trim()) return fail(req,400);
+    await run(env,"INSERT INTO support_messages(id,ticket_id,user_id,message) VALUES(?,?,?,?)",id(),tid,user.id,String(b.message).slice(0,4000));
+    await run(env,"UPDATE support_tickets SET status='open',updated_at=CURRENT_TIMESTAMP WHERE id=?",tid);
+    await notify(env,ctx,null,"มีข้อความตอบกลับจากลูกค้า","มีข้อความใหม่ในคำขอ "+ticket.subject,"/admin/support","ข้อความใหม่จากลูกค้า");
+    return response(req,{success:true});
+  }
   if(path==="/api/support" && method==="POST") {
     if(!user) return fail(req,401);
     const b=await bodyJson(req), tid=id();
@@ -744,6 +763,13 @@ async function api(req,env,ctx) {
     if(!isStaff(user,env)) return fail(req,403);
     const parts=path.slice("/api/admin/".length).split("/");
     const section=parts.shift();
+    if(section==="support" && parts[0] && method==="GET") {
+      if(!can(user,"support",env)) return fail(req,403);
+      const ticket=await one(env,"SELECT t.*,u.name customer_name,u.email FROM support_tickets t JOIN users u ON u.id=t.user_id WHERE t.id=?",parts[0]);
+      if(!ticket) return fail(req,404);
+      const messages=await all(env,"SELECT m.*,u.name sender_name,u.role sender_role FROM support_messages m JOIN users u ON u.id=m.user_id WHERE m.ticket_id=? ORDER BY m.created_at",parts[0]);
+      return response(req,{ticket,messages});
+    }
     if(method==="GET") return adminGet(req,env,user,section);
     return adminAction(req,env,user,ctx,section,parts);
   }
