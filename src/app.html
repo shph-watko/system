@@ -426,7 +426,7 @@ function storeFooter(){
 async function openStorePage(slug){try{state.activePage=await api('/api/pages/'+encodeURIComponent(slug));go('store-page')}catch{toast('ไม่พบหน้านี้','error')}}
 function renderStorePage(app){const p=state.activePage;if(!p){app.innerHTML='<div class="empty">ไม่พบหน้านี้</div>';return}app.innerHTML='<div class="page-head"><button class="link-btn" onclick="go(\'home\')">'+ico('back')+' กลับหน้าแรก</button></div><article class="panel"><h1>'+esc(p.title)+'</h1><div class="preview-content">'+safeHtml(p.content_html||'')+'</div></article>'}
 
-function selectedProductGroups(){
+function selectedProductGroups(validate=true){
  const p=state.activeProduct;if(!p)return [];
  const groups=parse(p.option_groups_json,[]),selected=[];
  for(const g of groups){
@@ -435,7 +435,7 @@ function selectedProductGroups(){
   const gid=String(g.id||'').replace(/[^a-zA-Z0-9_-]/g,'_');
   const radios=Array.from(document.getElementsByName('pg_'+gid));
   const picked=radios.find(x=>x.checked);
-  if(!picked){if(g.required){toast('กรุณาเลือก'+(g.title||'ตัวเลือกสินค้า'),'error');return null}continue}
+  if(!picked){if(g.required&&validate){toast('กรุณาเลือก'+(g.title||'ตัวเลือกสินค้า'),'error');return null}continue}
   const option=choices.find(x=>String(x.id)===String(picked.value));
   if(!option){toast('ไม่พบตัวเลือกสินค้า กรุณาเลือกใหม่','error');return null}
   selected.push({groupId:g.id,choiceId:option.id,groupLabel:g.title||'ตัวเลือกสินค้า',label:option.label,priceDelta:Number(option.price_delta||0)});
@@ -484,7 +484,7 @@ function currentProductUnitPrice(p,selectedGroups,legacyOption){
 }
 function updateProductSelectionPrice(){
  const p=state.activeProduct;if(!p)return;
- const selected=selectedProductGroups()||[];
+ const selected=selectedProductGroups(false)||[];
  const legacy=state.productOptions.find(x=>x.id===$('#pOption')?.value);
  const el=document.querySelector('.product-detail-price');
  if(el)el.textContent=money(currentProductUnitPrice(p,selected,legacy));
@@ -803,7 +803,11 @@ function adminRowActions(s,r){
 async function adminOrderAction(id){
  try{
   const o=await api('/api/orders/'+id);
-  const itemHtml=o.items.map(x=>'<div class="order-item"><div class="row-between"><b>'+esc(x.name)+'</b><b>'+money(x.amount)+'</b></div><div class="small muted">แพ็กเกจ '+esc(x.option_name||'-')+' · '+x.qty+' ชิ้น</div><div class="small" style="margin-top:7px">ข้อมูลที่ลูกค้ากรอก: '+esc(JSON.stringify(parse(x.fields_json,{})))+'</div></div>').join('');
+  const itemHtml=o.items.map(x=>{
+   const data=parse(x.fields_json,{}),labels=data.__labels||{};
+   const answers=Object.entries(data).filter(([k])=>k!=='__labels').map(([k,v])=>'<div class="small" style="margin-top:4px"><b>'+esc(labels[k]||k)+':</b> '+esc(String(v??''))+'</div>').join('');
+   return '<div class="order-item"><div class="row-between"><b>'+esc(x.name)+'</b><b>'+money(x.amount)+'</b></div><div class="small muted">ตัวเลือก '+esc(x.option_name||'-')+' · '+x.qty+' ชิ้น</div>'+(answers?'<div style="margin-top:8px"><b class="small">คำตอบจากลูกค้า</b>'+answers+'</div>':'')+'</div>';
+  }).join('');
   const slips=(o.payments||[]).map(p=>'<div class="file-row">'+ico('file')+'<span>'+esc(p.slip_name||'หลักฐานชำระเงิน')+' · '+statusText(p.status)+'</span>'+(p.slip_key?'<a class="btn btn-soft btn-sm" href="/api/files/'+p.slip_key+'?preview=1" target="_blank">ดูหลักฐาน</a>':'')+'</div>').join('');
   const body='<div class="stack"><div class="row-between"><div><b>'+esc(o.order_no)+'</b><div class="small muted">'+new Date(o.created_at).toLocaleString('th-TH')+'</div></div>'+statusBadge(o.status)+'</div><div class="panel"><b>ข้อมูลลูกค้า</b><div class="small">'+esc(o.customer_name)+' · '+esc(o.customer_email)+'</div></div><div class="row-between"><span>ชำระเงิน</span>'+statusBadge(o.payment_status)+'<b>'+money(o.total)+'</b></div><h3>รายการสินค้า</h3>'+itemHtml+'<h3>หลักฐานการชำระเงิน</h3>'+(slips||'<div class="small muted">ยังไม่มีหลักฐาน</div>')+'<div class="field"><label>หมายเหตุ / ข้อความถึงลูกค้า</label><textarea id="orderNote" placeholder="บันทึกข้อมูลหรือแจ้งลูกค้า"></textarea></div><div class="field"><label>รายละเอียดส่งมอบที่ลูกค้าจะเห็น</label><textarea id="orderDelivery" placeholder="กรอกรายละเอียดการส่งมอบที่ปลอดภัย"></textarea></div><div class="grid-2">'+[['approve_payment','อนุมัติชำระเงิน'],['reject_payment','ปฏิเสธสลิป'],['start','เริ่มดำเนินการ'],['waiting_info','รอข้อมูลลูกค้า'],['game_success','เติมเกมสำเร็จ'],['email_success','ดึงอีเมลสำเร็จ'],['delivered','ส่งมอบสินค้า'],['complete','ปิดคำสั่งซื้อ'],['cancel','ยกเลิก'],['refund','บันทึกคืนเงิน']].map(x=>'<button class="btn '+(x[0]==='reject_payment'||x[0]==='cancel'?'btn-danger':'btn-soft')+'" onclick="runOrderAction(\''+id+'\',\''+x[0]+'\')">'+x[1]+'</button>').join('')+'</div></div>';
   openModal('จัดการคำสั่งซื้อ',body,'<button class="btn btn-soft" onclick="closeModal()">ปิด</button>',true);
