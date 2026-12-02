@@ -505,7 +505,7 @@ async function canAdminMenu(section){
  const access={dashboard:['finance','game_operator','support','products'],orders:['finance','game_operator','support'],payments:['finance'],commissions:['finance'],withdrawals:['finance'],reports:['finance'],games:['game_operator'],products:['products'],options:['products'],categories:['products'],stock:['products'],members:['support'],support:['support'],announcements:['support']};
  return (access[section]||[]).includes(role);
 }
-function renderAdminHome(app){
+async function renderAdminHome(app){
  if(!isStaff()){app.innerHTML='<div class="empty">ไม่มีสิทธิ์เข้าถึงหน้านี้</div>';return}
  let d;try{d=await api('/api/admin/dashboard')}catch{d={stats:{}}}
  const s=d.stats||{};
