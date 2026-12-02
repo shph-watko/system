@@ -322,20 +322,22 @@ async function createOrder(req,env,user,ctx) {
   if(coupon?.agent_id && coupon.agent_id!==agent?.id) return fail(req,400);
   const oid=id(), orderNo="OR"+new Date().toISOString().slice(2,10).replace(/-/g,"")+rand(3).toUpperCase();
   const total=Math.max(0,Math.round((subtotal-discount)*100)/100);
-  await run(env,"INSERT INTO orders(id,order_no,user_id,subtotal,discount,total,status,payment_status,agent_id,coupon_id,customer_note) VALUES(?,?,?,?,?,?,'pending_payment','unpaid',?,?,?)",oid,orderNo,user.id,subtotal,discount,total,agent?.id||null,coupon?.id||null,String(b.note||"").slice(0,500));
+  const payment=await one(env,"SELECT value_json FROM settings WHERE key='payment'");
+  const pay=jsonParse(payment?.value_json,{});
+  const expiryMinutes=Math.max(5,Math.min(1440,Number(pay.expiry_minutes||30)));
+  const expiresAt=new Date(Date.now()+expiryMinutes*60000).toISOString();
+  await run(env,"INSERT INTO orders(id,order_no,user_id,subtotal,discount,total,status,payment_status,agent_id,coupon_id,customer_note,expires_at) VALUES(?,?,?,?,?,?,'pending_payment','unpaid',?,?,?,?)",oid,orderNo,user.id,subtotal,discount,total,agent?.id||null,coupon?.id||null,String(b.note||"").slice(0,500),expiresAt);
   for(const r of resolved) await run(env,"INSERT INTO order_items(id,order_id,product_id,name,option_name,qty,unit_price,amount,fields_json,option_id) VALUES(?,?,?,?,?,?,?,?,?,?)",id(),oid,r.p.id,r.p.name,r.optionName,r.qty,r.unit,r.amount,JSON.stringify(r.entered),r.optionId);
   if(coupon) {
     await run(env,"UPDATE coupons SET used_count=used_count+1 WHERE id=?",coupon.id);
     await run(env,"INSERT INTO coupon_uses(id,coupon_id,user_id,order_id) VALUES(?,?,?,?)",id(),coupon.id,user.id,oid);
   }
-  const payment=await one(env,"SELECT value_json FROM settings WHERE key='payment'");
-  const pay=jsonParse(payment?.value_json,{});
   const promptpayId=String(env.PROMPTPAY_ID || pay.promptpay_id || "").replace(/\D/g,"");
   const payload=promptpayPayload(promptpayId,total,orderNo);
   await audit(env,user,"create","order",oid,{order_no:orderNo,total});
   notify(env,ctx,null,"มีคำสั่งซื้อใหม่","เลขคำสั่งซื้อ "+orderNo+" · สมาชิก "+user.name+" ("+user.email+") · ยอดชำระ "+total.toFixed(2)+" บาท รอตรวจสอบการชำระเงิน","/admin/orders","คำสั่งซื้อใหม่");
   sendMailLater(env,ctx,user.email,"ยืนยันคำสั่งซื้อ "+orderNo,"ระบบได้รับคำสั่งซื้อของคุณแล้ว กรุณาชำระเงินและส่งหลักฐานในหน้ารายละเอียดคำสั่งซื้อ",orderNo,user.id);
-  return response(req,{order:{id:oid,order_no:orderNo,total,status:"pending_payment"},payment:{promptpay_payload:payload,account_name:pay.account_name||"",promptpay_id:promptpayId}});
+  return response(req,{order:{id:oid,order_no:orderNo,total,status:"pending_payment",expires_at:expiresAt},payment:{promptpay_payload:payload,account_name:pay.account_name||"",promptpay_id:promptpayId}});
 }
 async function adminAction(req,env,user,ctx,section,rest) {
   if(!can(user,section,env)) return fail(req,403);
@@ -662,6 +664,7 @@ async function api(req,env,ctx) {
   const user=await currentUser(req,env);
   if(path==="/api/orders" && method==="GET") {
     if(!user) return fail(req,401);
+    await run(env,"UPDATE orders SET status='expired',payment_status='expired',updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND expires_at IS NOT NULL AND julianday(expires_at)<julianday('now') AND payment_status IN ('unpaid','reviewing') AND status IN ('pending_payment','pending_review','payment_rejected')",user.id);
     const rows=await all(env,"SELECT * FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 200",user.id);
     return response(req,rows);
   }
@@ -675,6 +678,10 @@ async function api(req,env,ctx) {
       if(!user) return fail(req,401);
       const order=await one(env,"SELECT * FROM orders WHERE id=? AND user_id=?",oid,user.id);
       if(!order || !["pending_payment","payment_rejected"].includes(order.status)) return fail(req,400);
+      if(order.expires_at && Date.parse(order.expires_at)<Date.now()) {
+        await run(env,"UPDATE orders SET status='expired',payment_status='expired',updated_at=CURRENT_TIMESTAMP WHERE id=? AND payment_status!='paid'",oid);
+        return fail(req,400);
+      }
       try {
         const form=await req.formData(), file=form.get("file"); if(!file) return fail(req,400);
         const uploaded=await upload(env,file,user);
@@ -687,6 +694,7 @@ async function api(req,env,ctx) {
     }
     if(parts.length===4 && method==="GET") {
       if(!user) return fail(req,401);
+      await run(env,"UPDATE orders SET status='expired',payment_status='expired',updated_at=CURRENT_TIMESTAMP WHERE id=? AND expires_at IS NOT NULL AND julianday(expires_at)<julianday('now') AND payment_status IN ('unpaid','reviewing') AND status IN ('pending_payment','pending_review','payment_rejected')",oid);
       const order=await orderDetail(env,oid,user.id=== (await one(env,"SELECT user_id FROM orders WHERE id=?",oid))?.user_id);
       if(!order || (order.user_id!==user.id && !isStaff(user,env))) return fail(req,404);
       if(!order.payments) order.payments=[];
