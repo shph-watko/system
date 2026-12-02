@@ -641,14 +641,83 @@ function annAdminPage(rows){
 function editAnnouncement(id){
  const a=id?(state.adminData||[]).find(x=>x.id===id):null;
  const files=parse(a?.attachments_json,[]);
- const body='<div class="field"><label>หัวข้อประกาศ</label><input id="annTitle" value="'+esc(a?.title||'')+'" placeholder="ระบุหัวข้อประกาศ"></div><div class="field"><label>ข้อความสรุป</label><textarea id="annExcerpt" rows="2">'+esc(a?.excerpt||'')+'</textarea></div><div class="row" style="flex-wrap:wrap;margin:6px 0 12px"><label class="small"><input type="checkbox" id="annImportant" '+(a?.important?'checked':'')+'> ประกาศสำคัญ</label><label class="small"><input type="checkbox" id="annFeatured" '+(a?.featured_home?'checked':'')+'> แสดงในหน้าแรก</label><label class="small">ลำดับ <input id="annPriority" type="number" style="width:75px;padding:5px;border:1px solid var(--line);border-radius:7px" value="'+(a?.priority||0)+'"></label></div><div class="row-between" style="margin-bottom:7px"><b>เนื้อหาประกาศ</b><div class="preview-bar"><button class="btn btn-soft btn-sm" onclick="toggleEditorMode()">HTML / ข้อความ</button><button class="btn btn-soft btn-sm" onclick="previewEditor()">พรีวิว</button></div></div><div class="editor-toolbar" id="editorToolbar">'+[['bold','B'],['italic','I'],['underline','U'],['formatBlock','H2'],['insertUnorderedList','•'],['insertOrderedList','1.'],['justifyLeft','≡'],['createLink','ลิงก์'],['removeFormat','ล้าง']].map(x=>'<button class="tool-btn" title="'+x[0]+'" onclick="editorCommand(\''+x[0]+'\')">'+x[1]+'</button>').join('')+'</div><div id="annEditor" class="editor" contenteditable="true">'+(a?.content_html||'<p>เริ่มเขียนประกาศของคุณที่นี่...</p>')+'</div><textarea id="annHtml" class="editor-source hidden">'+esc(a?.content_html||'')+'</textarea><div class="field" style="margin-top:14px"><label>แนบไฟล์ประกาศ (รองรับทุกไฟล์, PDF แสดงพรีวิวได้)</label><input type="file" id="annFiles" multiple><small>ไฟล์จะถูกเก็บเป็นไฟล์แนบ ลูกค้าดาวน์โหลดได้ และ PDF สามารถเปิดดูตัวอย่างได้</small></div><div id="annAttachmentList" class="stack">'+files.map(f=>'<div class="file-row" data-file=\''+esc(JSON.stringify(f))+'\'>'+ico('file')+'<span>'+esc(f.name)+'</span>'+(f.type==='application/pdf'?'<a class="btn btn-soft btn-sm" href="/api/files/'+f.id+'?preview=1" target="_blank" rel="noopener">พรีวิว</a>':'')+'<button class="btn btn-danger btn-sm" onclick="this.parentElement.remove()">ลบ</button></div>').join('')+'</div><div class="field"><label>สถานะ</label><select id="annStatus"><option value="draft" '+(!a||a.status==='draft'?'selected':'')+'>ฉบับร่าง</option><option value="published" '+(a?.status==='published'?'selected':'')+'>เผยแพร่</option></select></div>';
+ const body='<div class="field"><label>หัวข้อประกาศ</label><input id="annTitle" value="'+esc(a?.title||'')+'" placeholder="ระบุหัวข้อประกาศ"></div><div class="field"><label>ข้อความสรุป</label><textarea id="annExcerpt" rows="2">'+esc(a?.excerpt||'')+'</textarea></div><div class="row" style="flex-wrap:wrap;margin:6px 0 12px"><label class="small"><input type="checkbox" id="annImportant" '+(a?.important?'checked':'')+'> ประกาศสำคัญ</label><label class="small"><input type="checkbox" id="annFeatured" '+(a?.featured_home?'checked':'')+'> แสดงในหน้าแรก</label><label class="small">ลำดับ <input id="annPriority" type="number" style="width:75px;padding:5px;border:1px solid var(--line);border-radius:7px" value="'+(a?.priority||0)+'"></label></div><div class="row-between" style="margin-bottom:7px"><b>เนื้อหาประกาศ</b><div class="preview-bar"><button class="btn btn-soft btn-sm" onclick="toggleEditorMode()">HTML / ข้อความ</button><button class="btn btn-soft btn-sm" onclick="previewEditor()">พรีวิว</button></div></div><div class="editor-toolbar" id="editorToolbar">'+[['undo','↶'],['redo','↷'],['bold','B'],['italic','I'],['underline','U'],['formatBlock','หัวข้อ'],['insertUnorderedList','รายการ'],['insertOrderedList','ลำดับ'],['justifyLeft','ซ้าย'],['justifyCenter','กลาง'],['justifyRight','ขวา'],['justifyFull','เต็มบรรทัด'],['indent','เยื้อง'],['outdent','ลดเยื้อง'],['createLink','ลิงก์'],['insertTable','ตาราง'],['insertImage','รูปภาพ'],['insertHorizontalRule','เส้นคั่น'],['removeFormat','ล้างรูปแบบ']].map(x=>'<button class="tool-btn" title="'+x[0]+'" onclick="editorCommand(\''+x[0]+'\')">'+x[1]+'</button>').join('')+'</div><div id="annEditor" class="editor" contenteditable="true">'+(a?.content_html||'<p>เริ่มเขียนประกาศของคุณที่นี่...</p>')+'</div><textarea id="annHtml" class="editor-source hidden">'+esc(a?.content_html||'')+'</textarea><div class="field" style="margin-top:14px"><label>แนบไฟล์ประกาศ (รองรับทุกไฟล์, PDF แสดงพรีวิวได้)</label><input type="file" id="annFiles" multiple><small>ไฟล์จะถูกเก็บเป็นไฟล์แนบ ลูกค้าดาวน์โหลดได้ และ PDF สามารถเปิดดูตัวอย่างได้</small></div><div id="annAttachmentList" class="stack">'+files.map(f=>'<div class="file-row" data-file=\''+esc(JSON.stringify(f))+'\'>'+ico('file')+'<span>'+esc(f.name)+'</span>'+(f.type==='application/pdf'?'<a class="btn btn-soft btn-sm" href="/api/files/'+f.id+'?preview=1" target="_blank" rel="noopener">พรีวิว</a>':'')+'<button class="btn btn-danger btn-sm" onclick="this.parentElement.remove()">ลบ</button></div>').join('')+'</div><div class="field"><label>สถานะ</label><select id="annStatus"><option value="draft" '+(!a||a.status==='draft'?'selected':'')+'>ฉบับร่าง</option><option value="published" '+(a?.status==='published'?'selected':'')+'>เผยแพร่</option></select></div>';
  openModal(a?'แก้ไขประกาศ':'เขียนประกาศใหม่',body,'<button class="btn btn-soft" onclick="closeModal()">ปิด</button><button class="btn btn-cream" onclick="previewEditor()">พรีวิวประกาศ</button><button class="btn btn-primary" onclick="saveAnnouncement(\''+(a?.id||'')+'\')">บันทึกประกาศ</button>',true);
 }
 let editorSavedRange=null;
+function saveEditorSelection(){
+ const sel=window.getSelection();
+ editorSavedRange=sel&&sel.rangeCount?sel.getRangeAt(0).cloneRange():null;
+}
+function restoreEditorSelection(){
+ const ed=$('#annEditor'),sel=window.getSelection();
+ ed?.focus();
+ if(editorSavedRange&&sel){sel.removeAllRanges();sel.addRange(editorSavedRange)}
+}
 function editorCommand(cmd){
  const ed=$('#annHtml')&&!$('#annHtml').classList.contains('hidden')?$('#annHtml'):$('#annEditor');
- if(ed.id==='annEditor'){ed.focus();if(cmd==='createLink'){const sel=window.getSelection();editorSavedRange=sel&&sel.rangeCount?sel.getRangeAt(0).cloneRange():null;openModal('เพิ่มลิงก์','<div class="field"><label>URL ของลิงก์</label><input id="editorLinkUrl" type="url" placeholder="https://example.com"></div>','<button class="btn btn-soft" onclick="closeModal()">ยกเลิก</button><button class="btn btn-primary" onclick="applyEditorLink()">เพิ่มลิงก์</button>');return}else if(cmd==='formatBlock')document.execCommand('formatBlock',false,'h2');else document.execCommand(cmd,false,null)}
+ if(ed.id!=='annEditor'){toast('เปลี่ยนเป็นโหมดข้อความเพื่อแก้ไข HTML โดยตรง');return}
+ ed.focus();
+ if(cmd==='createLink'){
+  saveEditorSelection();
+  openModal('เพิ่มลิงก์','<div class="field"><label>URL ของลิงก์</label><input id="editorLinkUrl" type="url" placeholder="https://example.com"></div>','<button class="btn btn-soft" onclick="closeModal()">ยกเลิก</button><button class="btn btn-primary" onclick="applyEditorLink()">เพิ่มลิงก์</button>');
+  return;
+ }
+ if(cmd==='insertTable'){
+  saveEditorSelection();
+  openModal('แทรกตาราง','<div class="form-grid"><div class="field"><label>จำนวนแถว</label><input id="tableRows" type="number" min="1" max="12" value="3"></div><div class="field"><label>จำนวนคอลัมน์</label><input id="tableCols" type="number" min="1" max="8" value="3"></div></div>','<button class="btn btn-soft" onclick="closeModal()">ยกเลิก</button><button class="btn btn-primary" onclick="insertEditorTable()">แทรกตาราง</button>');
+  return;
+ }
+ if(cmd==='insertImage'){chooseEditorImage();return;}
+ if(cmd==='formatBlock'){
+  saveEditorSelection();
+  openModal('รูปแบบย่อหน้า','<div class="field"><label>เลือกประเภทข้อความ</label><select id="blockFormat"><option value="p">ข้อความปกติ</option><option value="h1">หัวเรื่องใหญ่</option><option value="h2">หัวเรื่อง</option><option value="h3">หัวเรื่องย่อย</option><option value="blockquote">ข้อความอ้างอิง</option><option value="pre">ข้อความจัดรูปแบบ</option></select></div>','<button class="btn btn-soft" onclick="closeModal()">ยกเลิก</button><button class="btn btn-primary" onclick="applyBlockFormat()">ใช้รูปแบบ</button>');
+  return;
+ }
+ document.execCommand(cmd,false,null);
 }
+function insertEditorTable(){
+ const rows=Math.max(1,Math.min(12,Number($('#tableRows').value)||3));
+ const cols=Math.max(1,Math.min(8,Number($('#tableCols').value)||3));
+ closeModal();restoreEditorSelection();
+ let html='<table><tbody>';
+ for(let r=0;r<rows;r++){html+='<tr>';for(let c=0;c<cols;c++)html+='<td>&nbsp;</td>';html+='</tr>';}
+ html+='</tbody></table><p><br></p>';
+ document.execCommand('insertHTML',false,html);
+ saveEditorSelection();
+}
+function applyBlockFormat(){
+ const format=$('#blockFormat').value;
+ closeModal();restoreEditorSelection();
+ document.execCommand('formatBlock',false,format);
+ saveEditorSelection();
+}
+function chooseEditorImage(){
+ if($('#annHtml').classList.contains('hidden')===false)toggleEditorMode();
+ saveEditorSelection();
+ let input=$('#editorImageInput');
+ if(!input){
+  input=document.createElement('input');input.type='file';input.id='editorImageInput';input.accept='image/*';input.hidden=true;document.body.append(input);
+  input.addEventListener('change',async()=>{
+   const file=input.files?.[0];if(!file)return;
+   try{
+    const fd=new FormData();fd.append('file',file);
+    const uploaded=await api('/api/admin/files',{method:'POST',body:fd});
+    const f=uploaded.file;
+    const row=document.createElement('div');row.className='file-row';row.dataset.file=JSON.stringify(f);
+    row.innerHTML=ico('image')+'<span>'+esc(f.name)+'</span><button class="btn btn-danger btn-sm" type="button" onclick="this.parentElement.remove()">ลบ</button>';
+    $('#annAttachmentList').append(row);
+    restoreEditorSelection();
+    document.execCommand('insertHTML',false,'<p><img src="/api/files/'+f.id+'" alt="'+esc(f.name)+'"></p>');
+    saveEditorSelection();
+    toast('เพิ่มรูปภาพลงในประกาศแล้ว');
+   }catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
+   input.value='';
+  });
+ }
+ input.click();
+}
+
 function applyEditorLink(){const u=$('#editorLinkUrl').value.trim();if(!/^https?:\/\//i.test(u)){toast('กรุณากรอก URL ที่ถูกต้อง','error');return}closeModal();const sel=window.getSelection();if(editorSavedRange&&sel){sel.removeAllRanges();sel.addRange(editorSavedRange)}document.execCommand('createLink',false,u);editorSavedRange=null}
 function toggleEditorMode(){const e=$('#annEditor'),h=$('#annHtml');if(e.classList.contains('hidden')){e.innerHTML=h.value;e.classList.remove('hidden');h.classList.add('hidden')}else{h.value=e.innerHTML;e.classList.remove('hidden');h.classList.add('hidden')}}
 function currentEditorHtml(){return $('#annEditor').classList.contains('hidden')?$('#annHtml').value:$('#annEditor').innerHTML}
