@@ -327,6 +327,7 @@ async function authCallback(req,env,ctx) {
     const profile=await profileRes.json();
     const email=String(profile.email||info.email||"").toLowerCase();
     if(!email || !profile.sub) throw new Error("profile");
+    let isNewUser=false;
     let user=await one(env,"SELECT * FROM users WHERE google_sub=?",profile.sub);
     const admin=csv(env.ADMIN_EMAILS).includes(email);
     if(user) {
@@ -334,6 +335,7 @@ async function authCallback(req,env,ctx) {
       await run(env,"UPDATE users SET email=?,name=?,avatar_url=?,role=?,last_login_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?",email,profile.name||user.name,profile.picture||user.avatar_url||"",role,user.id);
       user=await one(env,"SELECT * FROM users WHERE id=?",user.id);
     } else {
+      isNewUser=true;
       const regRow=await one(env,"SELECT value_json FROM settings WHERE key='storefront'");
       const reg=jsonParse(regRow?.value_json,{allow_registration:true});
       if(reg.allow_registration===false) throw new Error("registration_closed");
@@ -345,7 +347,7 @@ async function authCallback(req,env,ctx) {
     if(user.status!=="active") throw new Error("inactive");
     const session=rand(32), expires=new Date(Date.now()+30*DAY).toISOString();
     await run(env,"INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)",await hash(session),user.id,expires);
-    const headers=new Headers({Location:url.origin+"/"});
+    const headers=new Headers({Location:url.origin+(isNewUser?"/?welcomePush=1":"/")});
     headers.append("Set-Cookie",cookie("orm_session",session,{httpOnly:true,secure:url.protocol==="https:",maxAge:30*86400}));
     headers.append("Set-Cookie",clear);
     headers.append("Set-Cookie",cookie("orm_csrf",rand(18),{secure:url.protocol==="https:",maxAge:30*86400}));
