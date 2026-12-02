@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#edf6fa">
+<title>ORmorstore — Digital Store</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
+<style>
+:root{--ink:#344b5c;--muted:#8295a3;--blue:#8fb9cf;--blue2:#dcecf3;--blue3:#eef6f9;--cream:#fffaf0;--paper:#fffdf8;--line:#e2eaf0;--accent:#638da8;--accent2:#4d7895;--danger:#c96d71;--success:#5d9b84;--shadow:0 18px 50px rgba(70,104,126,.12);--radius:20px}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:linear-gradient(150deg,#eff7fa 0%,#fffaf1 64%,#f2f8fa 100%);color:var(--ink);font-family:"IBM Plex Sans Thai","Inter",sans-serif;min-height:100vh;padding-bottom:104px}
+button,input,textarea,select{font:inherit}
+button{cursor:pointer}
+a{color:var(--accent2);text-decoration:none}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #a9cfdf;outline-offset:2px}
+.shell{max-width:1180px;margin:auto;padding:0 22px}
+.topbar{position:sticky;top:0;z-index:30;background:rgba(247,251,251,.88);backdrop-filter:blur(16px);border-bottom:1px solid rgba(219,231,237,.8)}
+.toprow{height:74px;display:flex;align-items:center;gap:18px}
+.brand{display:flex;align-items:center;gap:11px;border:0;background:none;color:var(--ink);padding:0;min-width:195px;text-align:left}
+.brand-mark{width:40px;height:40px;border-radius:14px;background:linear-gradient(145deg,#c8e1ed,#8fb9cf);display:grid;place-items:center;color:#456d86;box-shadow:0 6px 18px rgba(105,151,177,.22)}
+.brand-mark svg{width:22px;height:22px}
+.brand-name{font-family:Inter,"IBM Plex Sans Thai",sans-serif;font-size:17px;font-weight:800;letter-spacing:.5px}
+.brand-sub{font-size:10px;color:var(--muted);letter-spacing:1.4px}
+.searchbar{flex:1;max-width:470px;position:relative}
+.searchbar input{width:100%;height:42px;border:1px solid var(--line);background:#fffdf9;border-radius:14px;padding:0 16px 0 43px;color:var(--ink)}
+.searchbar svg{position:absolute;left:14px;top:12px;color:#91a8b7;width:18px}
+.top-actions{margin-left:auto;display:flex;gap:9px;align-items:center}
+.icon-btn{width:42px;height:42px;border:1px solid var(--line);background:#fffdf8;border-radius:14px;display:grid;place-items:center;color:#64869c;position:relative}
+.icon-btn svg{width:19px;height:19px}
+.dot{position:absolute;top:8px;right:8px;width:7px;height:7px;border-radius:50%;background:#d78387;border:1px solid white}
+.user-chip{display:flex;gap:9px;align-items:center;border:1px solid var(--line);border-radius:15px;background:#fffdf8;padding:5px 11px 5px 6px;color:var(--ink);font-size:13px}
+.avatar{width:30px;height:30px;border-radius:50%;object-fit:cover;background:var(--blue2)}
+main{min-height:calc(100vh - 180px);padding:30px 0 40px}
+.hero{border-radius:30px;overflow:hidden;background:linear-gradient(115deg,#d8ebf2,#edf5f5 58%,#fff4df);display:grid;grid-template-columns:1.2fr .8fr;align-items:center;padding:44px 48px;min-height:275px;position:relative;border:1px solid #e1edf1;box-shadow:var(--shadow)}
+.hero:after{content:"";position:absolute;width:310px;height:310px;border:1px solid rgba(117,161,184,.24);border-radius:50%;right:9%;top:-88px;box-shadow:0 0 0 32px rgba(255,255,255,.18),0 0 0 66px rgba(255,255,255,.1)}
+.hero-copy{position:relative;z-index:1}
+.eyebrow{font-size:11px;letter-spacing:2px;color:#668da4;font-family:Inter,sans-serif;font-weight:700;text-transform:uppercase}
+.hero h1{font-size:clamp(28px,4vw,43px);line-height:1.25;margin:13px 0 10px;letter-spacing:-.5px}
+.hero p{max-width:470px;color:#718896;line-height:1.9;margin:0 0 23px;font-size:15px}
+.hero-art{position:relative;z-index:1;display:flex;justify-content:center;align-items:center;min-height:180px}
+.hero-card{width:185px;height:168px;border-radius:25px;background:rgba(255,255,255,.72);border:1px solid rgba(255,255,255,.9);box-shadow:0 22px 45px rgba(86,128,151,.17);display:grid;place-items:center;transform:rotate(7deg)}
+.hero-card svg{width:82px;height:82px;color:#729db7;stroke-width:1.15}
+.hero-orbit{position:absolute;width:220px;height:220px;border-radius:50%;border:1px dashed rgba(103,150,177,.4)}
+.btn{border:0;border-radius:13px;padding:11px 17px;font-size:14px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:.18s ease}
+.btn svg{width:17px;height:17px}
+.btn-primary{background:#638ea9;color:white;box-shadow:0 7px 16px rgba(89,136,164,.2)}
+.btn-primary:hover{background:#527d99;transform:translateY(-1px)}
+.btn-soft{background:#e6f1f5;color:#557d95;border:1px solid #d8e8ef}
+.btn-cream{background:#fff4dd;color:#8f7952;border:1px solid #f2e6cc}
+.btn-outline{background:transparent;color:#65869b;border:1px solid #d6e4eb}
+.btn-danger{background:#fff0ef;color:#b5686b;border:1px solid #f2d9d8}
+.btn-success{background:#edf7f2;color:#518c75;border:1px solid #d5eadf}
+.btn-sm{padding:7px 11px;font-size:12px;border-radius:10px}
+.btn-block{width:100%}
+.section{margin-top:34px}
+.section-head{display:flex;align-items:end;justify-content:space-between;gap:14px;margin-bottom:15px}
+.section-title{font-size:21px;font-weight:700;margin:0}
+.section-sub{font-size:12px;color:var(--muted);margin-top:3px}
+.link-btn{border:0;background:none;color:#648ca5;display:flex;align-items:center;gap:5px;font-size:13px;font-weight:600}
+.link-btn svg{width:16px}
+.category-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.category-card{display:flex;align-items:center;gap:14px;padding:19px;background:rgba(255,253,248,.88);border:1px solid var(--line);border-radius:18px;text-align:left;color:var(--ink);transition:.2s}
+.category-card:hover{transform:translateY(-2px);box-shadow:var(--shadow);border-color:#c9dfe9}
+.category-icon{width:47px;height:47px;border-radius:15px;background:#e7f1f5;color:#719bb2;display:grid;place-items:center}
+.category-icon svg{width:23px}
+.category-card strong{display:block;font-size:15px}
+.category-card small{color:var(--muted);font-size:11px}
+.products-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.product-card{background:rgba(255,253,248,.94);border:1px solid var(--line);border-radius:19px;overflow:hidden;transition:.2s;cursor:pointer;min-width:0}
+.product-card:hover{transform:translateY(-3px);box-shadow:var(--shadow);border-color:#c7dce6}
+.product-img{height:150px;background:linear-gradient(145deg,#e5f1f5,#fff4dd);display:grid;place-items:center;color:#8eafc0;overflow:hidden;position:relative}
+.product-img img{width:100%;height:100%;object-fit:cover}
+.product-img svg{width:48px;height:48px;stroke-width:1.2}
+.product-body{padding:14px}
+.pill{display:inline-flex;align-items:center;padding:4px 8px;border-radius:99px;background:#edf5f8;color:#668ca3;font-size:10px;font-weight:600}
+.product-body h3{font-size:14px;margin:9px 0 6px;line-height:1.45}
+.product-desc{font-size:11px;color:var(--muted);line-height:1.6;height:35px;overflow:hidden}
+.price-row{display:flex;align-items:center;justify-content:space-between;margin-top:12px;gap:6px}
+.price{font-family:Inter,sans-serif;font-size:16px;font-weight:800;color:#527e99}
+.old-price{text-decoration:line-through;color:#9cabb3;font-size:11px;margin-left:5px}
+.empty{border:1px dashed #ccdde5;border-radius:18px;padding:34px;text-align:center;color:var(--muted);background:rgba(255,253,248,.65)}
+.empty svg{width:32px;height:32px;margin-bottom:8px;color:#9ab7c7}
+.announcement-list{display:grid;gap:10px}
+.announcement-card{display:flex;align-items:center;gap:14px;background:#fffdf8;border:1px solid var(--line);border-radius:15px;padding:14px 16px;cursor:pointer}
+.announcement-card:hover{border-color:#bcd5e2}
+.ann-mark{width:40px;height:40px;background:#eaf3f7;border-radius:13px;display:grid;place-items:center;color:#6f98b0;flex:none}
+.ann-mark svg{width:19px}
+.ann-text{min-width:0;flex:1}
+.ann-text strong{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ann-text small{font-size:11px;color:var(--muted)}
+.important{background:#fff4df;color:#9c8053}
+.bottom-nav{position:fixed;z-index:40;bottom:0;left:0;right:0;padding:9px 12px calc(9px + env(safe-area-inset-bottom));background:rgba(255,253,248,.94);backdrop-filter:blur(18px);border-top:1px solid rgba(214,228,235,.9)}
+.nav-inner{max-width:650px;margin:auto;display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
+.nav-item{border:0;background:none;color:#91a4b0;display:flex;flex-direction:column;align-items:center;gap:3px;padding:4px 2px;font-size:10px}
+.nav-item svg{width:21px;height:21px;stroke-width:1.8}
+.nav-item.active{color:#557f9a;font-weight:700}
+.nav-item.active svg{background:#e6f1f5;box-sizing:content-box;padding:7px;border-radius:12px;width:19px;height:19px}
+.page-head{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:20px}
+.page-head h1{font-size:25px;margin:0}
+.page-head p{font-size:13px;color:var(--muted);margin:5px 0 0}
+.panel{background:rgba(255,253,248,.94);border:1px solid var(--line);border-radius:20px;padding:20px;box-shadow:0 8px 24px rgba(76,109,128,.05)}
+.grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+.grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.stat-card{padding:17px;background:#fffdf8;border:1px solid var(--line);border-radius:17px}
+.stat-label{color:var(--muted);font-size:12px}
+.stat-value{font:800 24px Inter,sans-serif;color:#527e99;margin-top:7px}
+.stat-icon{width:35px;height:35px;border-radius:12px;background:#eaf3f7;color:#7198b0;display:grid;place-items:center;margin-bottom:12px}
+.stat-icon svg{width:18px}
+.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+.field label{font-size:12px;color:#688294;font-weight:600}
+.field input,.field textarea,.field select,.filter-input{width:100%;border:1px solid #dce7ec;background:#fffefa;border-radius:12px;padding:11px 12px;color:var(--ink);min-height:43px}
+.field textarea{min-height:90px;resize:vertical;line-height:1.65}
+.field small{font-size:11px;color:var(--muted)}
+.field input[type=file]{padding:8px}
+.row{display:flex;align-items:center;gap:10px}
+.row-between{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.stack{display:grid;gap:12px}
+.divider{height:1px;background:var(--line);margin:14px 0}
+.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:15px;background:#fffdf8}
+table{width:100%;border-collapse:collapse;min-width:630px}
+th,td{text-align:left;padding:12px 13px;border-bottom:1px solid #edf1f3;font-size:12px;vertical-align:middle}
+th{background:#f3f8fa;color:#6e8797;font-weight:700;white-space:nowrap}
+td{color:#4d6474}
+tr:last-child td{border-bottom:0}
+.status{display:inline-flex;border-radius:99px;padding:5px 9px;font-size:10px;background:#edf4f7;color:#69879a;white-space:nowrap}
+.status.good{background:#eaf5ef;color:#5b947b}
+.status.warn{background:#fff3de;color:#a07b45}
+.status.bad{background:#fff0ef;color:#b5686b}
+.actions{display:flex;gap:6px;flex-wrap:wrap}
+.admin-menu{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.admin-link{border:1px solid var(--line);background:#fffdf8;border-radius:16px;padding:15px;text-align:left;color:var(--ink);display:flex;align-items:center;gap:11px;min-height:76px}
+.admin-link:hover{border-color:#b7d2df;box-shadow:var(--shadow)}
+.admin-link .category-icon{width:39px;height:39px;flex:none}
+.admin-link strong{display:block;font-size:12px}
+.admin-link small{display:block;color:var(--muted);font-size:10px;margin-top:2px}
+.modal-wrap{position:fixed;z-index:100;inset:0;background:rgba(43,65,79,.38);backdrop-filter:blur(5px);display:none;align-items:center;justify-content:center;padding:18px}
+.modal-wrap.open{display:flex}
+.modal{width:min(680px,100%);max-height:min(88vh,860px);overflow:auto;background:#fffdf8;border:1px solid rgba(255,255,255,.8);border-radius:23px;box-shadow:0 28px 90px rgba(37,60,78,.25);animation:modalIn .18s ease}
+.modal.large{width:min(920px,100%)}
+@keyframes modalIn{from{opacity:0;transform:translateY(9px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
+.modal-head{position:sticky;top:0;background:rgba(255,253,248,.96);backdrop-filter:blur(10px);z-index:2;border-bottom:1px solid var(--line);padding:17px 20px;display:flex;justify-content:space-between;align-items:center}
+.modal-head h3{font-size:17px;margin:0}
+.modal-body{padding:20px}
+.modal-foot{position:sticky;bottom:0;background:rgba(255,253,248,.96);padding:14px 20px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px}
+.close-btn{width:33px;height:33px;border-radius:10px;background:#edf4f7;border:0;color:#63859b;display:grid;place-items:center}
+.close-btn svg{width:17px}
+.toast-area{position:fixed;z-index:150;right:18px;top:88px;display:grid;gap:8px;width:min(350px,calc(100vw - 36px))}
+.toast{background:#fffdf8;border:1px solid #dce8ed;border-radius:14px;box-shadow:var(--shadow);padding:13px 15px;display:flex;align-items:center;gap:10px;font-size:13px;animation:modalIn .18s ease}
+.toast svg{width:18px;color:#6792aa;flex:none}
+.editor-toolbar{display:flex;flex-wrap:wrap;gap:5px;padding:8px;background:#eff6f8;border:1px solid #dce8ed;border-radius:12px 12px 0 0}
+.tool-btn{width:34px;height:32px;border:1px solid transparent;background:transparent;border-radius:8px;color:#5d7f95;display:grid;place-items:center}
+.tool-btn:hover{background:white;border-color:#d8e5ea}
+.tool-btn svg{width:16px;height:16px}
+.editor{min-height:230px;border:1px solid #dce8ed;border-top:0;padding:16px;border-radius:0 0 12px 12px;background:#fffefa;outline:none;line-height:1.8}
+.editor:focus{border-color:#9fc3d5}
+.editor-source{width:100%;min-height:230px;border:1px solid #dce8ed;border-top:0;border-radius:0 0 12px 12px;padding:14px;background:#fffefa;font:12px/1.6 ui-monospace,monospace}
+.file-row{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:12px;background:white}
+.file-row svg{width:19px;color:#7198af}
+.file-row span{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.pdf-frame{width:100%;height:480px;border:1px solid var(--line);border-radius:14px;background:white}
+.preview-content{line-height:1.85;overflow-wrap:anywhere}
+.preview-content img{max-width:100%;border-radius:12px}
+.preview-content table{min-width:unset;width:100%}
+.preview-content td,.preview-content th{border:1px solid var(--line)}
+.chip{border:1px solid #dce8ed;border-radius:99px;background:#fffdf9;color:#6b8798;padding:7px 12px;font-size:12px}
+.chip.active{background:#deedf3;border-color:#c6dce7;color:#527b95}
+.muted{color:var(--muted)}
+.small{font-size:11px}
+.hidden{display:none!important}
+.login-card{max-width:470px;margin:30px auto;padding:34px;text-align:center}
+.google-btn{height:48px;border-radius:14px;border:1px solid #dce5ea;background:white;color:#4d6372;display:flex;align-items:center;justify-content:center;gap:11px;font-weight:600;width:100%}
+.google-g{font:800 20px Arial;color:#4285f4}
+.order-item{padding:14px;border:1px solid var(--line);border-radius:14px;background:#fffefa}
+.qr-box{width:190px;height:190px;background:white;border:1px solid var(--line);border-radius:16px;margin:12px auto;padding:8px;display:grid;place-items:center}
+.qr-box img{max-width:100%;max-height:100%}
+.preview-bar{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:850px){.products-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.admin-menu{grid-template-columns:repeat(3,minmax(0,1fr))}.hero{padding:32px}.hero-art{transform:scale(.86)}}
+@media(max-width:620px){
+ body{padding-bottom:90px}.shell{padding:0 14px}.toprow{height:62px;gap:9px}.brand{min-width:0}.brand-name{font-size:14px}.brand-sub{font-size:8px}.brand-mark{width:35px;height:35px;border-radius:12px}.searchbar{max-width:none}.searchbar input{height:38px;font-size:12px}.searchbar svg{top:10px}.user-chip{display:none}.top-actions{gap:5px}.icon-btn{width:37px;height:37px}
+ main{padding:19px 0 30px}.hero{display:block;padding:25px 21px;min-height:unset;border-radius:23px}.hero h1{font-size:27px;max-width:330px}.hero p{font-size:13px;max-width:300px}.hero-art{display:none}.section{margin-top:26px}.section-title{font-size:18px}
+ .category-grid{gap:8px}.category-card{padding:12px 9px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;border-radius:15px}.category-icon{width:38px;height:38px;border-radius:12px}.category-card strong{font-size:12px}.category-card small{font-size:10px}
+ .products-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.product-img{height:115px}.product-body{padding:11px}.product-body h3{font-size:12px}.product-desc{font-size:10px}.price{font-size:14px}
+ .grid-2,.grid-3,.form-grid{grid-template-columns:1fr}.admin-menu{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.admin-link{padding:10px;min-height:65px;gap:8px}.admin-link .category-icon{width:34px;height:34px}.admin-link strong{font-size:11px}
+ .page-head h1{font-size:21px}.panel{padding:14px}.stat-value{font-size:21px}.modal-wrap{padding:8px}.modal{border-radius:18px;max-height:94vh}.modal-body{padding:15px}.modal-head{padding:14px 15px}.modal-foot{padding:12px 15px}
+ .pdf-frame{height:58vh}.toast-area{top:72px;right:10px;width:calc(100vw - 20px)}
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+ <div class="shell toprow">
+  <button class="brand" onclick="go('home')" aria-label="ORmorstore หน้าแรก">
+   <span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="m4.5 8.7 7.5 4.4 7.5-4.4M12 13v7"/></svg></span>
+   <span><span class="brand-name">ORMORSTORE</span><span class="brand-sub" style="display:block">DIGITAL GOODS STORE</span></span>
+  </button>
+  <div class="searchbar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg><input id="topSearch" placeholder="ค้นหาสินค้า..." onkeydown="if(event.key==='Enter')searchProducts(this.value)"></div>
+  <div class="top-actions">
+   <button class="icon-btn" onclick="go('notifications')" aria-label="การแจ้งเตือน"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><i class="dot hidden" id="noticeDot"></i></button>
+   <button class="icon-btn" onclick="go('cart')" aria-label="ตะกร้าสินค้า"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 4h2l2.1 11.2a2 2 0 0 0 2 1.6h8.8a2 2 0 0 0 1.9-1.4L22 8H6"/><circle cx="10" cy="20" r="1"/><circle cx="18" cy="20" r="1"/></svg><i class="dot hidden" id="cartDot"></i></button>
+   <button class="user-chip" onclick="go('account')"><img class="avatar" id="topAvatar" src="" alt="" onerror="this.style.display='none'"><span id="topUser">เข้าสู่ระบบ</span></button>
+  </div>
+ </div>
+</header>
+<main><div class="shell" id="app"></div></main>
+<nav class="bottom-nav">
+ <div class="nav-inner" id="bottomNav"></div>
+</nav>
+<div class="modal-wrap" id="modalWrap" onclick="if(event.target===this)closeModal()">
+ <section class="modal" id="modalBox">
+  <div class="modal-head"><h3 id="modalTitle">รายละเอียด</h3><button class="close-btn" onclick="closeModal()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m18 6-12 12M6 6l12 12"/></svg></button></div>
+  <div class="modal-body" id="modalBody"></div><div class="modal-foot" id="modalFoot"></div>
+ </section>
+</div>
+<div class="toast-area" id="toastArea"></div>
+<script>
+const $=s=>document.querySelector(s);
+const money=n=>new Intl.NumberFormat('th-TH',{style:'currency',currency:'THB',maximumFractionDigits:2}).format(Number(n||0));
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const parse=(v,f)=>{try{return typeof v==='string'?JSON.parse(v):v??f}catch{return f}};
+const iconNames={
+home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+grid:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+orders:'<path d="M7 3h10l3 3v15H4V3z"/><path d="M8 11h8M8 15h8M8 7h5"/>',
+bell:'<path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',
+user:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+search:'<circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/>',
+cart:'<path d="M3 4h2l2.1 11.2a2 2 0 0 0 2 1.6h8.8a2 2 0 0 0 1.9-1.4L22 8H6"/><circle cx="10" cy="20" r="1"/><circle cx="18" cy="20" r="1"/>',
+apps:'<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M9 7h6M9 12h6M9 17h3"/>',
+game:'<path d="M6 8h12a4 4 0 0 1 3.8 5l-1 3a3 3 0 0 1-4.9 1.3L14 15H10l-1.9 2.3A3 3 0 0 1 3.2 16l-1-3A4 4 0 0 1 6 8Z"/><path d="M7 11v4M5 13h4M16 12h.01M18 14h.01"/>',
+font:'<path d="M4 20 11 4h2l7 16M7 14h10"/>',
+megaphone:'<path d="m3 11 18-6v14L3 13zM11 15l2 6M3 11v2"/>',
+admin:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h4M7 12h10M7 16h7"/>',
+settings:'<circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1 1.7-1.7 3-2-.4-.2-.1a8 8 0 0 1-2 .9l-.6 1.8h-3.4L10 20.2a8 8 0 0 1-2-.9l-2 .4-1.7-3 1-1.7a8 8 0 0 1 0-2l-1-1.7 1.7-3 2 .4a8 8 0 0 1 2-.9l.6-1.8h3.4l.6 1.8a8 8 0 0 1 2 .9l2-.4 1.7 3-1 1.7a8 8 0 0 1 .1 2Z"/>',
+users:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+wallet:'<rect x="2" y="5" width="20" height="15" rx="2"/><path d="M2 9h20M16 15h2"/>',
+file:'<path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M13 2v7h7M8 14h8M8 18h6"/>',
+chart:'<path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 6-7"/>',
+mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+plus:'<path d="M12 5v14M5 12h14"/>',
+arrow:'<path d="M5 12h14m-6-6 6 6-6 6"/>',
+back:'<path d="m15 18-6-6 6-6"/>',
+close:'<path d="m18 6-12 12M6 6l12 12"/>',
+edit:'<path d="m15 5 4 4M4 20l4-.8L19 8a2.8 2.8 0 0 0-4-4L4 15z"/>',
+trash:'<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/>',
+download:'<path d="M12 3v12m-5-5 5 5 5-5M4 19v2h16v-2"/>',
+eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+check:'<path d="m5 12 4 4L19 6"/>',
+clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+alert:'<path d="M12 3 2.5 20h19zM12 9v5M12 17h.01"/>',
+ticket:'<path d="M3 8a2 2 0 0 0 0 4v4h18v-4a2 2 0 0 1 0-4V4H3z"/><path d="M13 4v2M13 10v2M13 16v2"/>',
+star:'<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/>',
+image:'<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
+lock:'<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/>',
+help:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4.5 1.5c-1 1-2 1-2 3M12 17h.01"/>'
+};
+function ico(name){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(iconNames[name]||iconNames.file)+'</svg>'}
+const state={user:null,home:null,products:[],announcements:[],orders:[],categories:[],cart:[],view:'home',adminSection:'dashboard',adminData:null,activeProduct:null,activeAnnouncement:null,query:'',csrf:'',agent:null,settings:null};
+state.cart=parse(localStorage.getItem('orm_cart'),[]);
+function cookieValue(name){const m=document.cookie.match(new RegExp('(?:^|; )'+name+'=([^;]*)'));return m?decodeURIComponent(m[1]):''}
+async function api(path,options){
+ options=options||{};const headers=new Headers(options.headers||{});let body=options.body;
+ if(!['GET','HEAD'].includes((options.method||'GET').toUpperCase())){headers.set('X-CSRF-Token',cookieValue('orm_csrf')||state.csrf);if(body && !(body instanceof FormData) && typeof body!=='string'){headers.set('Content-Type','application/json');body=JSON.stringify(body)}}
+ const res=await fetch(path,{...options,headers,body,credentials:'same-origin'});
+ if(res.headers.get('content-type')?.includes('application/json')){const data=await res.json();if(!res.ok)throw new Error(data.error||'เกิดข้อผิดพลาด ไม่สามารถทำรายการได้');return data}
+ if(!res.ok)throw new Error('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้');return res;
+}
+function toast(message,type){const t=document.createElement('div');t.className='toast';t.innerHTML=ico(type==='error'?'alert':'check')+'<span>'+esc(message)+'</span>';$('#toastArea').append(t);setTimeout(()=>t.remove(),3600)}
+function openModal(title,body,foot,large){$('#modalTitle').textContent=title;$('#modalBody').innerHTML=body;$('#modalFoot').innerHTML=foot||'<button class="btn btn-soft" onclick="closeModal()">ปิด</button>';$('#modalBox').classList.toggle('large',!!large);$('#modalWrap').classList.add('open')}
+function closeModal(){$('#modalWrap').classList.remove('open');$('#modalBox').classList.remove('large')}
+function saveCart(){localStorage.setItem('orm_cart',JSON.stringify(state.cart));$('#cartDot').classList.toggle('hidden',!state.cart.length)}
+function statusBadge(v){
+ const good=['completed','paid','approved','game_success','email_success','delivered','published','active'];
+ const bad=['cancelled','rejected','refunded','payment_rejected','inactive'];
+ const warn=['pending','pending_payment','pending_review','reviewing','working','processing','waiting_info','reserved','draft'];
+ return '<span class="status '+(good.includes(v)?'good':bad.includes(v)?'bad':warn.includes(v)?'warn':'')+'">'+esc(statusText(v))+'</span>';
+}
+function statusText(v){return ({pending_payment:'รอชำระเงิน',pending_review:'รอตรวจสอบสลิป',reviewing:'กำลังตรวจสอบ',paid:'ชำระเงินแล้ว',processing:'รอดำเนินการ',working:'กำลังดำเนินการ',waiting_info:'รอข้อมูลเพิ่มเติม',game_success:'เติมเกมสำเร็จ',email_success:'ดึงอีเมลสำเร็จ',delivered:'ส่งมอบแล้ว',completed:'สำเร็จ',cancelled:'ยกเลิก',payment_rejected:'สลิปไม่ผ่าน',rejected:'ปฏิเสธ',refunded:'คืนเงินแล้ว',pending:'รอตรวจสอบ',approved:'อนุมัติ',available:'พร้อมถอน',reserved:'จองถอนเงิน',paid:'ชำระแล้ว',draft:'ฉบับร่าง',published:'เผยแพร่',active:'เปิดใช้งาน',inactive:'ปิดใช้งาน',open:'เปิด',closed:'ปิด'}[v]||v||'-')}
+function navRender(){
+ const publicItems=[['home','home','หน้าแรก'],['shop','grid','สินค้า'],['orders','orders','คำสั่งซื้อ'],['updates','megaphone','ประกาศ'],['account','user','บัญชี']];
+ const staff=state.user&&['owner','admin','finance','game_operator','support','products'].includes(state.user.role);
+ const items=staff?[['home','home','หน้าร้าน'],['orders','orders','คำสั่งซื้อ'],['products','grid','สินค้า'],['admin','admin','จัดการ'],['account','user','บัญชี']]:publicItems;
+ $('#bottomNav').innerHTML=items.map(([v,i,l])=>'<button class="nav-item '+(state.view===v?'active':'')+'" onclick="go(\''+v+'\')">'+ico(i)+'<span>'+l+'</span></button>').join('');
+ $('#topUser').textContent=state.user?state.user.name:'เข้าสู่ระบบ';
+ $('#topAvatar').src=state.user?.avatar_url||'';$('#topAvatar').style.display=state.user?.avatar_url?'block':'none';
+}
+function go(view){state.view=view;render();window.scrollTo({top:0,behavior:'smooth'});navRender()}
+async function init(){
+ try{await api('/api/csrf');const me=await api('/api/me');state.user=me.user;const home=await api('/api/home');state.home=home;state.products=home.products||[];state.categories=home.categories||[];state.announcements=home.announcements||[];const n=state.user?await api('/api/notifications'):[];$('#noticeDot').classList.toggle('hidden',!Array.isArray(n)||!n.some(x=>!x.read_at));}
+ catch(e){toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
+ saveCart();navRender();render();
+}
+function render(){
+ navRender();
+ const app=$('#app');
+ if(state.view==='home')app.innerHTML=homePage();
+ else if(state.view==='shop')app.innerHTML=shopPage();
+ else if(state.view==='product')app.innerHTML=productPage();
+ else if(state.view==='cart')app.innerHTML=cartPage();
+ else if(state.view==='orders')renderOrders(app);
+ else if(state.view==='updates')renderUpdates(app);
+ else if(state.view==='announcement')renderAnnouncement(app);
+ else if(state.view==='account')renderAccount(app);
+ else if(state.view==='notifications')renderNotifications(app);
+ else if(state.view==='agent')renderAgent(app);
+ else if(state.view==='admin')renderAdminHome(app);
+ else if(state.view==='admin-section')renderAdminSection(app);
+ else if(state.view==='support')renderSupport(app);
+ else if(state.view==='wishlist')renderWishlist(app);
+ else app.innerHTML=homePage();
+}
+function homePage(){
+ const settings=parse(state.home?.storefront?.value_json,{});
+ const featured=state.products.filter(p=>p.featured||p.bestseller).slice(0,4);
+ const anns=state.announcements.slice(0,3);
+ return '<section class="hero"><div class="hero-copy"><div class="eyebrow">DIGITAL STORE • OR MOR STORE</div><h1>'+esc(settings.home_hero_title||'เติมความสุขให้ทุกวัน')+'</h1><p>'+esc(settings.home_hero_subtitle||'เลือกซื้อแอปพรีเมียม เติมเกม และฟอนต์คุณภาพ พร้อมบริการจากทีมงานที่ใส่ใจ')+'</p><button class="btn btn-primary" onclick="go(\'shop\')">เลือกชมสินค้า '+ico('arrow')+'</button></div><div class="hero-art"><div class="hero-orbit"></div><div class="hero-card">'+ico('apps')+'</div></div></section>'+
+ (anns.length?'<section class="section"><div class="section-head"><div><h2 class="section-title">ประกาศจากร้าน</h2><div class="section-sub">ข่าวสารและข้อมูลสำคัญจาก ORmorstore</div></div><button class="link-btn" onclick="go(\'updates\')">ดูทั้งหมด '+ico('arrow')+'</button></div><div class="announcement-list">'+anns.map(a=>annCard(a)).join('')+'</div></section>':'')+
+ '<section class="section"><div class="section-head"><div><h2 class="section-title">เลือกหมวดหมู่</h2><div class="section-sub">ค้นหาสินค้าที่คุณกำลังมองหา</div></div></div><div class="category-grid">'+(state.categories.length?state.categories.map(c=>categoryCard(c)).join(''):'<div class="empty">ยังไม่มีหมวดหมู่สินค้า</div>')+'</div></section>'+
+ '<section class="section"><div class="section-head"><div><h2 class="section-title">สินค้าแนะนำ</h2><div class="section-sub">สินค้าที่คัดสรรมาให้คุณ</div></div><button class="link-btn" onclick="go(\'shop\')">ดูสินค้าทั้งหมด '+ico('arrow')+'</button></div><div class="products-grid">'+(featured.length?featured.map(productCard).join(''):state.products.slice(0,4).map(productCard).join('')||'<div class="empty">ยังไม่มีสินค้าในร้าน</div>')+'</div></section>'+
+ '<section class="section grid-3">'+[['lock','ชำระเงินอย่างมั่นใจ','ตรวจสอบการชำระเงินทุกคำสั่งซื้อ'],['users','ดูแลโดยทีมงาน','แอดมินดำเนินการและอัปเดตสถานะ'],['mail','แจ้งเตือนทุกขั้นตอน','ติดตามคำสั่งซื้อผ่านอีเมล']].map(x=>'<div class="panel"><div class="stat-icon">'+ico(x[0])+'</div><b>'+x[1]+'</b><div class="small muted" style="margin-top:5px">'+x[2]+'</div></div>').join('')+'</section>';
+}
+function categoryCard(c){let i=c.slug==='games'?'game':c.slug==='fonts'?'font':'apps';return '<button class="category-card" onclick="filterCategory(\''+esc(c.id)+'\')"><span class="category-icon">'+ico(i)+'</span><span><strong>'+esc(c.name)+'</strong><small>'+esc(c.description||'เลือกชมสินค้า')+'</small></span></button>'}
+function annCard(a){return '<article class="announcement-card" onclick="openAnnouncement(\''+a.id+'\')"><span class="ann-mark '+(a.important?'important':'')+'">'+ico(a.important?'alert':'megaphone')+'</span><span class="ann-text"><strong>'+esc(a.title)+'</strong><small>'+(a.important?'<b>ประกาศสำคัญ</b> · ':'')+esc(a.excerpt||'อ่านรายละเอียดประกาศ')+'</small></span>'+ico('arrow')+'</article>'}
+function productCard(p){
+ const img=parse(p.images_json,[])[0];const price=p.sale_price!==null&&p.sale_price!==undefined?p.sale_price:p.price;
+ return '<article class="product-card" onclick="openProduct(\''+p.id+'\')"><div class="product-img">'+(img?'<img src="'+esc(img.url||img)+'" alt="'+esc(p.name)+'">':ico(p.product_type==='game'?'game':p.product_type==='font'?'font':'apps'))+'</div><div class="product-body"><span class="pill">'+esc(p.category_name||p.product_type||'สินค้า')+'</span><h3>'+esc(p.name)+'</h3><div class="product-desc">'+esc(p.description||'รายละเอียดสินค้าและแพ็กเกจ')+'</div><div class="price-row"><span class="price">'+money(price)+(p.sale_price!==null&&p.sale_price!==undefined?'<span class="old-price">'+money(p.price)+'</span>':'')+'</span><button class="icon-btn" style="width:33px;height:33px" onclick="event.stopPropagation();quickAdd(\''+p.id+'\')">'+ico('plus')+'</button></div></div></article>';
+}
+function shopPage(){
+ return '<div class="page-head"><div><h1>เลือกซื้อสินค้า</h1><p>แอปพรีเมียม เติมเกม และฟอนต์</p></div><button class="btn btn-soft" onclick="go(\'cart\')">'+ico('cart')+' ตะกร้า ('+state.cart.length+')</button></div><div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:17px"><button class="chip '+(!state.query?'active':'')+'" onclick="searchProducts(\'\')">ทั้งหมด</button>'+state.categories.map(c=>'<button class="chip" onclick="filterCategory(\''+c.id+'\')">'+esc(c.name)+'</button>').join('')+'</div><div class="products-grid">'+(state.products.length?state.products.map(productCard).join(''):'<div class="empty">ยังไม่มีสินค้าในร้าน</div>')+'</div>';
+}
+async function searchProducts(q){state.query=q||'';try{state.products=await api('/api/products?q='+encodeURIComponent(state.query))}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}state.view='shop';render()}
+async function filterCategory(id){const cat=state.categories.find(c=>c.id===id);try{state.products=await api('/api/products?category='+encodeURIComponent(id))}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}state.query='';state.view='shop';render()}
+function openProduct(id){state.activeProduct=state.products.find(p=>p.id===id);if(!state.activeProduct){toast('ไม่พบสินค้า','error');return}go('product')}
+function productPage(){
+ const p=state.activeProduct;if(!p)return shopPage();
+ const fields=parse(p.requires_fields_json,[]);
+ return '<div class="page-head"><button class="link-btn" onclick="go(\'shop\')">'+ico('back')+' กลับไปเลือกสินค้า</button><span class="pill">'+esc(p.category_name||p.product_type)+'</span></div><div class="grid-2"><div class="panel"><div class="product-img" style="height:320px;border-radius:16px">'+(parse(p.images_json,[])[0]?'<img src="'+esc(parse(p.images_json,[])[0].url||parse(p.images_json,[])[0])+'">':ico(p.product_type==='game'?'game':p.product_type==='font'?'font':'apps'))+'</div></div><div class="panel"><h1 style="font-size:25px;margin:2px 0 10px">'+esc(p.name)+'</h1><div class="muted" style="line-height:1.8;font-size:13px">'+esc(p.description||'รายละเอียดสินค้า')+'</div><div class="divider"></div><div class="price" style="font-size:27px">'+money(p.sale_price??p.price)+'</div>'+(p.duration?'<div class="small muted">ระยะเวลา: '+esc(p.duration)+'</div>':'')+'<div class="field" style="margin-top:18px"><label>จำนวน</label><input id="pQty" type="number" min="1" max="50" value="1"></div>'+fields.map(f=>'<div class="field"><label>'+esc(f.label||f.key)+(f.required?' *':'')+'</label><input id="pf_'+esc(f.key)+'" placeholder="'+esc(f.placeholder||'กรอกข้อมูล')+'"></div>').join('')+'<div class="row"><button class="btn btn-primary" onclick="addProductToCart()">'+ico('cart')+' เพิ่มลงตะกร้า</button><button class="btn btn-soft" onclick="toggleWishlist(\''+p.id+'\')">'+ico('star')+'</button></div><div class="divider"></div><div class="small muted">'+esc(p.terms||'กรุณาตรวจสอบรายละเอียดและข้อมูลก่อนยืนยันคำสั่งซื้อ')+'</div></div></div>';
+}
+function addProductToCart(){
+ const p=state.activeProduct;if(!p)return;const fields=parse(p.requires_fields_json,[]),values={};
+ for(const f of fields){const v=$('#pf_'+f.key)?.value||'';if(f.required&&!v.trim()){toast('กรุณากรอกข้อมูลให้ครบ','error');return}values[f.key]=v}
+ const qty=Math.max(1,Math.min(50,Number($('#pQty').value)||1));
+ state.cart.push({productId:p.id,name:p.name,qty,fields,formValues:values,price:p.sale_price??p.price});saveCart();toast('เพิ่มสินค้าลงตะกร้าแล้ว');go('cart');
+}
+function quickAdd(id){const p=state.products.find(x=>x.id===id);if(!p)return;if(parse(p.requires_fields_json,[]).length){openProduct(id);return}state.cart.push({productId:p.id,name:p.name,qty:1,fields:[],formValues:{},price:p.sale_price??p.price});saveCart();toast('เพิ่มสินค้าลงตะกร้าแล้ว')}
+function cartPage(){
+ const subtotal=state.cart.reduce((s,x)=>s+Number(x.price)*x.qty,0);
+ return '<div class="page-head"><div><h1>ตะกร้าสินค้า</h1><p>ตรวจสอบสินค้าและข้อมูลก่อนสั่งซื้อ</p></div><button class="link-btn" onclick="go(\'shop\')">'+ico('back')+' เลือกสินค้าต่อ</button></div><div class="grid-2"><div class="stack">'+(state.cart.length?state.cart.map((x,i)=>'<div class="order-item"><div class="row-between"><b>'+esc(x.name)+'</b><button class="link-btn" onclick="removeCart('+i+')">'+ico('trash')+' ลบ</button></div><div class="row-between small muted" style="margin-top:9px"><span>'+x.qty+' ชิ้น</span><b>'+money(x.price*x.qty)+'</b></div></div>').join(''):'<div class="empty">'+ico('cart')+'<div>ยังไม่มีสินค้าในตะกร้า</div><button class="btn btn-primary" style="margin-top:14px" onclick="go(\'shop\')">เลือกซื้อสินค้า</button></div>')+'</div><div class="panel"><h3 style="margin-top:0">สรุปคำสั่งซื้อ</h3><div class="row-between"><span class="muted small">ยอดสินค้า</span><b>'+money(subtotal)+'</b></div><div class="field" style="margin-top:17px"><label>โค้ดส่วนลด (ถ้ามี)</label><input id="cartCoupon" placeholder="กรอกโค้ดคูปอง"></div><div class="field"><label>หมายเหตุถึงร้าน</label><textarea id="cartNote" placeholder="กรอกหมายเหตุเพิ่มเติม"></textarea></div><div class="divider"></div><div class="row-between"><b>ยอดรวม</b><strong class="price">'+money(subtotal)+'</strong></div><button class="btn btn-primary btn-block" style="margin-top:16px" '+(!state.cart.length?'disabled':'')+' onclick="checkout()">'+ico('lock')+' ยืนยันสั่งซื้อ</button><p class="small muted" style="line-height:1.7">หลังสั่งซื้อ กรุณาชำระเงินผ่าน QR พร้อมเพย์และส่งหลักฐานเพื่อให้แอดมินตรวจสอบ</p></div></div>';
+}
+function removeCart(i){state.cart.splice(i,1);saveCart();render()}
+async function checkout(){
+ if(!state.user){openLogin();return}
+ try{
+  const payload={items:state.cart.map(x=>({productId:x.productId,qty:x.qty,fields:x.formValues})),coupon:$('#cartCoupon')?.value||'',note:$('#cartNote')?.value||''};
+  const r=await api('/api/orders',{method:'POST',body:payload});
+  state.cart=[];saveCart();
+  const order=r.order,pay=r.payment;
+  const body='<div style="text-align:center"><span class="pill">คำสั่งซื้อ '+esc(order.order_no)+'</span><h2 style="margin:12px 0 3px">ชำระเงินผ่านพร้อมเพย์</h2><div class="price" style="font-size:28px">'+money(order.total)+'</div><div class="qr-box" id="qrArea">'+(pay.promptpay_payload?'':'<span class="muted small">กรุณาตั้งค่าหมายเลขพร้อมเพย์ในหลังบ้าน</span>')+'</div><div class="small muted">'+(pay.account_name?'ชื่อบัญชี '+esc(pay.account_name):'')+'</div><div class="small muted">หมายเลขพร้อมเพย์ '+esc(pay.promptpay_id||'ยังไม่ได้ตั้งค่า')+'</div><div class="divider"></div><div class="field" style="text-align:left"><label>แนบสลิปการโอนเงิน</label><input type="file" id="slipFile" accept="image/*,.pdf"></div><button class="btn btn-primary btn-block" onclick="uploadSlip(\''+order.id+'\')">ส่งหลักฐานการชำระเงิน</button><p class="small muted">รายการจะอยู่ในสถานะรอตรวจสอบจนกว่าแอดมินจะยืนยัน</p></div>';
+  openModal('ชำระเงิน',body,'<button class="btn btn-soft" onclick="closeModal();go(\'orders\')">ไปยังคำสั่งซื้อของฉัน</button>');
+  if(pay.promptpay_payload&&window.QRCode)setTimeout(()=>new QRCode($('#qrArea'),{text:pay.promptpay_payload,width:170,height:170,colorDark:'#34566d',colorLight:'#ffffff'}),100);
+ }catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
+}
+async function uploadSlip(orderId){
+ const f=$('#slipFile')?.files?.[0];if(!f){toast('กรุณาเลือกไฟล์สลิป','error');return}
+ const fd=new FormData();fd.append('file',f);
+ try{await api('/api/orders/'+orderId+'/slip',{method:'POST',body:fd});closeModal();toast('ส่งหลักฐานแล้ว รอแอดมินตรวจสอบ');go('orders')}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
+}
+async function renderOrders(app){
+ if(!state.user){app.innerHTML=loginPage();return}
+ try{state.orders=await api('/api/orders')}catch{state.orders=[]}
+ app.innerHTML='<div class="page-head"><div><h1>คำสั่งซื้อของฉัน</h1><p>ติดตามสถานะการชำระเงินและการส่งมอบ</p></div></div><div class="stack">'+(state.orders.length?state.orders.map(o=>'<button class="order-item" style="text-align:left;color:inherit" onclick="showOrder(\''+o.id+'\')"><div class="row-between"><b>'+esc(o.order_no)+'</b>'+statusBadge(o.status)+'</div><div class="row-between small muted" style="margin-top:9px"><span>'+new Date(o.created_at).toLocaleString('th-TH')+'</span><b>'+money(o.total)+'</b></div><div class="small muted" style="margin-top:5px">การชำระเงิน: '+statusText(o.payment_status)+'</div></button>').join(''):'<div class="empty">'+ico('orders')+'<div>ยังไม่มีคำสั่งซื้อ</div><button class="btn btn-primary" style="margin-top:12px" onclick="go(\'shop\')">เลือกซื้อสินค้า</button></div>')+'</div>';
+}
+async function showOrder(id){
+ try{const o=await api('/api/orders/'+id);const items=o.items.map(x=>'<div class="row-between small"><span>'+esc(x.name)+' × '+x.qty+'</span><b>'+money(x.amount)+'</b></div>').join('');
+ openModal('รายละเอียดคำสั่งซื้อ', '<div class="stack"><div class="row-between"><b>'+esc(o.order_no)+'</b>'+statusBadge(o.status)+'</div><div class="muted small">วันที่ '+new Date(o.created_at).toLocaleString('th-TH')+'</div><div class="divider"></div>'+items+'<div class="row-between"><b>ยอดรวม</b><strong class="price">'+money(o.total)+'</strong></div><div>สถานะชำระเงิน: '+statusBadge(o.payment_status)+'</div>'+(o.payments||[]).map(p=>p.slip_name?'<div class="file-row">'+ico('file')+'<span>'+esc(p.slip_name)+' · '+statusText(p.status)+'</span></div>':'').join('')+(o.fulfillments||[]).map(f=>'<div class="panel"><b>'+statusText(f.status)+'</b><p class="small muted">'+esc(f.note||'')+'</p></div>').join('')+'</div>', '<button class="btn btn-soft" onclick="closeModal()">ปิด</button>');}
+ catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
+}
+async function renderUpdates(app){
+ try{state.announcements=await api('/api/announcements')}catch{}
+ app.innerHTML='<div class="page-head"><div><h1>ประกาศจากร้าน</h1><p>ข่าวสาร โปรโมชั่น และข้อมูลสำคัญ</p></div></div><div class="announcement-list">'+(state.announcements.length?state.announcements.map(a=>annCard(a)).join(''):'<div class="empty">'+ico('megaphone')+'<div>ยังไม่มีประกาศ</div></div>')+'</div>';
+}
+async function openAnnouncement(id){
+ try{const a=await api('/api/announcements/'+id);state.activeAnnouncement=a;go('announcement')}catch{toast('ไม่พบประกาศ','error')}
+}
+function renderAnnouncement(app){
+ const a=state.activeAnnouncement;if(!a){app.innerHTML='<div class="empty">ไม่พบประกาศ</div>';return}
+ const files=parse(a.attachments_json,a.attachments||[]);
+ app.innerHTML='<div class="page-head"><button class="link-btn" onclick="go(\'updates\')">'+ico('back')+' กลับไปยังประกาศ</button>'+(a.important?'<span class="pill important">ประกาศสำคัญ</span>':'')+'</div><article class="panel"><div class="small muted">'+(a.published_at?new Date(a.published_at).toLocaleDateString('th-TH'):'')+'</div><h1 style="font-size:25px;margin:9px 0 19px">'+esc(a.title)+'</h1><div class="preview-content">'+safeHtml(a.content_html||a.content_text||'')+'</div>'+(files.length?'<div class="divider"></div><h3>ไฟล์แนบ</h3><div class="stack">'+files.map(f=>'<div class="file-row">'+ico(f.type==='application/pdf'?'file':'download')+'<span>'+esc(f.name)+'</span>'+(f.type==='application/pdf'?'<button class="btn btn-soft btn-sm" onclick="previewPdf(\''+f.id+'\',\''+esc(f.name)+'\')">พรีวิว</button>':'')+'<a class="btn btn-soft btn-sm" href="/api/files/'+f.id+'" download="'+esc(f.name)+'">'+ico('download')+' ดาวน์โหลด</a></div>').join('')+'</div>':'')+'</article>';
+}
+function safeHtml(raw){const box=document.createElement('div');box.innerHTML=String(raw||'');box.querySelectorAll('script,style,iframe,object,embed,form,svg').forEach(x=>x.remove());box.querySelectorAll('*').forEach(el=>Array.from(el.attributes).forEach(a=>{if(a.name.toLowerCase().startsWith('on')||((a.name==='href'||a.name==='src')&&/^\s*(javascript:|data:text\/html)/i.test(a.value)))el.removeAttribute(a.name)}));return box.innerHTML}
+function previewPdf(id,name){openModal('พรีวิวเอกสาร · '+name,'<iframe class="pdf-frame" src="/api/files/'+id+'?preview=1" title="PDF preview"></iframe>','<button class="btn btn-soft" onclick="closeModal()">ปิด</button><a class="btn btn-primary" href="/api/files/'+id+'" download="'+esc(name)+'">'+ico('download')+' ดาวน์โหลด</a>',true)}
+function loginPage(){return '<div class="panel login-card"><div class="brand-mark" style="margin:0 auto 15px;width:54px;height:54px">'+ico('user')+'</div><h1 style="font-size:24px;margin:0 0 8px">ยินดีต้อนรับสู่ ORmorstore</h1><p class="muted small" style="line-height:1.8;margin-bottom:22px">เข้าสู่ระบบหรือสร้างบัญชีด้วยบัญชี Google เพื่อเริ่มใช้งานร้านค้า</p><button class="google-btn" onclick="location.href=\'/auth/google\'"><span class="google-g">G</span> ดำเนินการต่อด้วย Google</button><p class="muted small" style="margin-top:18px">ระบบใช้ข้อมูลชื่อและอีเมลจากบัญชี Google ของคุณ</p></div>'}
+function openLogin(){openModal('เข้าสู่ระบบ',loginPage(),'<button class="btn btn-soft" onclick="closeModal()">ปิด</button>')}
+function renderAccount(app){
+ if(!state.user){app.innerHTML=loginPage();return}
+ const u=state.user;
+ app.innerHTML='<div class="page-head"><div><h1>บัญชีของฉัน</h1><p>จัดการโปรไฟล์และบริการสมาชิก</p></div></div><div class="panel"><div class="row"><img class="avatar" style="width:58px;height:58px" src="'+esc(u.avatar_url||'')+'" onerror="this.style.display=\'none\'"><div><b style="font-size:17px">'+esc(u.name)+'</b><div class="small muted">'+esc(u.email)+'</div><span class="pill" style="margin-top:5px">'+esc(u.role)+'</span></div></div><div class="divider"></div><div class="grid-2"><div class="field"><label>ชื่อที่แสดง</label><input id="profileName" value="'+esc(u.name)+'"></div><div class="field"><label>เบอร์โทรศัพท์</label><input id="profilePhone" value="'+esc(u.phone||'')+'"></div></div><button class="btn btn-primary" onclick="saveProfile()">บันทึกข้อมูล</button></div><section class="section admin-menu">'+[
+['orders','orders','คำสั่งซื้อ','ติดตามรายการซื้อ'],['wishlist','star','สินค้าที่บันทึก','รายการที่สนใจ'],['notifications','bell','การแจ้งเตือน','ข่าวสารและสถานะ'],['agent','users','ระบบตัวแทน','ยอดขายและค่าคอมมิชชัน'],['support','help','ติดต่อร้าน','ส่งข้อความถึงทีมงาน'],['account','user','ระดับสมาชิก','ยอดซื้อสะสมและสิทธิ์']
+].map(x=>'<button class="admin-link" onclick="go(\''+x[0]+'\')"><span class="category-icon">'+ico(x[1])+'</span><span><strong>'+x[2]+'</strong><small>'+x[3]+'</small></span></button>').join('')+(isStaff()?'<button class="admin-link" onclick="go(\'admin\')"><span class="category-icon">'+ico('admin')+'</span><span><strong>หลังบ้านแอดมิน</strong><small>จัดการร้านค้า</small></span></button>':'')+'</section><button class="btn btn-outline btn-block" style="margin-top:18px" onclick="logout()">ออกจากระบบ</button>';
+}
+function isStaff(){return state.user&&['owner','admin','finance','game_operator','support','products'].includes(state.user.role)}
+async function saveProfile(){try{await api('/api/me',{method:'PATCH',body:{name:$('#profileName').value,phone:$('#profilePhone').value}});state.user.name=$('#profileName').value;state.user.phone=$('#profilePhone').value;toast('บันทึกข้อมูลเรียบร้อย');render()}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}}
+async function logout(){try{await api('/api/logout',{method:'POST'})}catch{}state.user=null;go('home');location.reload()}
+async function renderNotifications(app){
+ if(!state.user){app.innerHTML=loginPage();return}
+ let rows=[];try{rows=await api('/api/notifications')}catch{}
+ app.innerHTML='<div class="page-head"><div><h1>การแจ้งเตือน</h1><p>ติดตามข่าวสารและความเคลื่อนไหวในบัญชี</p></div></div><div class="stack">'+(rows.length?rows.map(n=>'<button class="order-item" style="text-align:left;color:inherit" onclick="readNotice(\''+n.id+'\',\''+esc(n.link||'')+'\')"><div class="row-between"><b>'+esc(n.title)+'</b>'+(n.read_at?'':'<span class="pill">ใหม่</span>')+'</div><p class="small muted">'+esc(n.message)+'</p><div class="small muted">'+new Date(n.created_at).toLocaleString('th-TH')+'</div></button>').join(''):'<div class="empty">ไม่มีการแจ้งเตือน</div>')+'</div>';
+}
+async function readNotice(id,link){try{await api('/api/notifications/'+id,{method:'POST'})}catch{}if(link.startsWith('/orders/')){showOrder(link.split('/').pop())}else if(link.includes('admin'))go('admin');else toast('อ่านการแจ้งเตือนแล้ว')}
+async function toggleWishlist(id){if(!state.user){openLogin();return}try{await api('/api/wishlist',{method:'POST',body:{product_id:id}});toast('บันทึกรายการเรียบร้อย')}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}}
+async function renderWishlist(app){if(!state.user){app.innerHTML=loginPage();return}let rows=[];try{rows=await api('/api/wishlist')}catch{}app.innerHTML='<div class="page-head"><div><h1>สินค้าที่บันทึกไว้</h1><p>รายการสินค้าที่คุณสนใจ</p></div></div><div class="products-grid">'+(rows.length?rows.map(productCard).join(''):'<div class="empty">ยังไม่มีสินค้าที่บันทึกไว้</div>')+'</div>'}
+async function renderSupport(app){
+ if(!state.user){app.innerHTML=loginPage();return}
+ let rows=[];try{rows=await api('/api/support')}catch{}
+ app.innerHTML='<div class="page-head"><div><h1>ติดต่อร้านค้า</h1><p>ส่งคำถามหรือแจ้งปัญหาให้ทีมงาน</p></div><button class="btn btn-primary btn-sm" onclick="newSupport()">ส่งข้อความใหม่ '+ico('plus')+'</button></div><div class="stack">'+(rows.length?rows.map(t=>'<div class="order-item"><div class="row-between"><b>'+esc(t.subject)+'</b>'+statusBadge(t.status)+'</div><p class="small muted">'+esc(t.message)+'</p><small class="muted">'+new Date(t.created_at).toLocaleString('th-TH')+'</small></div>').join(''):'<div class="empty">ยังไม่มีรายการติดต่อร้าน</div>')+'</div>';
+}
+function newSupport(){openModal('ส่งข้อความถึงร้าน','<div class="field"><label>หัวข้อ</label><input id="ticketSubject"></div><div class="field"><label>รายละเอียด</label><textarea id="ticketMessage"></textarea></div>','<button class="btn btn-soft" onclick="closeModal()">ยกเลิก</button><button class="btn btn-primary" onclick="sendSupport()">ส่งข้อความ</button>')}
+async function sendSupport(){try{await api('/api/support',{method:'POST',body:{subject:$('#ticketSubject').value,message:$('#ticketMessage').value}});closeModal();toast('ส่งข้อความเรียบร้อย');render()}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}}
+async function renderAgent(app){
+ if(!state.user){app.innerHTML=loginPage();return}
+ let data;try{data=await api('/api/agent')}catch{data={agent:null}}
+ state.agent=data.agent;
+ if(!data.agent){app.innerHTML='<div class="page-head"><div><h1>ระบบตัวแทนจำหน่าย</h1><p>สมัครเป็นตัวแทนและรับค่าคอมมิชชันจากยอดขาย</p></div></div><div class="panel"><h2>เริ่มต้นเป็นตัวแทน ORmorstore</h2><p class="muted">สมัครเพื่อรับลิงก์แนะนำและติดตามยอดขายของคุณ เมื่อได้รับอนุมัติแล้วจึงเริ่มใช้งานได้</p><div class="field"><label>ข้อมูลบัญชีรับเงิน (ระบุภายหลังได้)</label><input id="agentBank" placeholder="ชื่อบัญชี / ธนาคาร / เลขบัญชี"></div><button class="btn btn-primary" onclick="applyAgent()">ส่งใบสมัครตัวแทน</button></div>';return}
+ const t=data.totals||{};
+ app.innerHTML='<div class="page-head"><div><h1>แดชบอร์ดตัวแทน</h1><p>ข้อมูลการแนะนำและค่าคอมมิชชัน</p></div>'+statusBadge(data.agent.status)+'</div><div class="grid-3"><div class="stat-card"><div class="stat-label">ค่าคอมมิชชันรวม</div><div class="stat-value">'+money(t.total)+'</div></div><div class="stat-card"><div class="stat-label">พร้อมถอน</div><div class="stat-value">'+money(t.available)+'</div></div><div class="stat-card"><div class="stat-label">ยอดขายที่แนะนำ</div><div class="stat-value">'+(t.sales||0)+'</div></div></div><div class="panel section"><div class="row-between"><div><b>รหัสตัวแทน '+esc(data.agent.code)+'</b><div class="small muted">ลิงก์แนะนำส่วนตัว</div></div><button class="btn btn-soft btn-sm" onclick="copyRef()">คัดลอกลิงก์</button></div><div class="field" style="margin-top:12px"><input id="agentLink" readonly value="'+esc(location.origin+'/?ref='+data.agent.code)+'"></div><div class="row-between"><b>ค่าคอมมิชชัน</b><button class="btn btn-primary btn-sm" onclick="withdrawAgent()">ขอถอนเงิน</button></div><div class="small muted" style="margin-top:5px">อัตราคอมมิชชัน '+data.agent.commission_rate+'%</div></div><div class="panel section"><h3>ประวัติค่าคอมมิชชัน</h3><div class="stack">'+(data.commissions||[]).map(c=>'<div class="row-between order-item"><span><b>'+esc(c.order_no)+'</b><small class="muted" style="display:block">'+new Date(c.created_at).toLocaleDateString('th-TH')+'</small></span><span><b>'+money(c.amount)+'</b><small style="display:block">'+statusText(c.status)+'</small></span></div>').join('')||'<div class="empty">ยังไม่มีรายการขาย</div>'+'</div></div><div class="panel section"><h3>ประวัติการถอนเงิน</h3>'+(data.withdrawals||[]).map(w=>'<div class="row-between order-item"><b>'+money(w.amount)+'</b>'+statusBadge(w.status)+'</div>').join('')+'</div>';
+}
+async function applyAgent(){try{await api('/api/agent/apply',{method:'POST',body:{payout:{details:$('#agentBank').value}}});toast('ส่งใบสมัครแล้ว');renderAgent($('#app'))}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}}
+function copyRef(){navigator.clipboard?.writeText($('#agentLink').value).then(()=>toast('คัดลอกลิงก์แล้ว')).catch(()=>toast('ไม่สามารถคัดลอกได้','error'))}
+function withdrawAgent(){const amount=Number(state.agent?.commission_rate)||0;openModal('ขอถอนค่าคอมมิชชัน','<p class="small muted">กรอกจำนวนเงินที่ต้องการถอน ระบบจะตรวจสอบยอดเงินที่ถอนได้ก่อนส่งคำขอ</p><div class="field"><label>จำนวนเงิน (บาท)</label><input id="withdrawAmount" type="number" min="1" placeholder="จำนวนเงิน"></div><div class="field"><label>ข้อมูลบัญชีรับเงิน</label><textarea id="withdrawPayout" placeholder="ชื่อบัญชี / ธนาคาร / เลขบัญชี"></textarea></div>','<button class="btn btn-soft" onclick="closeModal()">ยกเลิก</button><button class="btn btn-primary" onclick="submitWithdraw()">ส่งคำขอ</button>')}
+async function submitWithdraw(){try{await api('/api/agent/withdraw',{method:'POST',body:{amount:Number($('#withdrawAmount').value),payout:{details:$('#withdrawPayout').value}}});closeModal();toast('ส่งคำขอถอนเงินแล้ว');renderAgent($('#app'))}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}}
+const adminMenu=[
+['dashboard','chart','ภาพรวมร้านค้า','ยอดขายและสถานะทั้งหมด'],
+['orders','orders','คำสั่งซื้อ','จัดการออเดอร์'],
+['payments','wallet','ตรวจสอบสลิป','อนุมัติและปฏิเสธ'],
+['products','grid','สินค้า','เพิ่มและแก้ไขสินค้า'],
+['categories','apps','หมวดหมู่สินค้า','จัดกลุ่มสินค้า'],
+['stock','file','สต็อกสินค้า','คงเหลือและพร้อมส่ง'],
+['games','game','งานเติมเกม','ดำเนินการโดยแอดมิน'],
+['members','users','สมาชิก','ข้อมูลและประวัติ'],
+['agents','users','ตัวแทน','ใบสมัครและสถานะ'],
+['commissions','wallet','ค่าคอมมิชชัน','รายการและการจ่าย'],
+['withdrawals','wallet','ถอนเงิน','อนุมัติและบันทึกโอน'],
+['coupons','ticket','โปรโมชั่น/คูปอง','โค้ดส่วนลด'],
+['announcements','megaphone','ประกาศ','ข้อความและไฟล์แนบ'],
+['notifications','bell','การแจ้งเตือน','ประวัติแจ้งเตือน'],
+['emails','mail','อีเมล','ประวัติการส่ง'],
+['reports','chart','รายงาน','สรุปผลและยอดขาย'],
+['team','users','ทีมงานและสิทธิ์','กำหนดบทบาท'],
+['settings','settings','ตั้งค่าร้านค้า','ข้อมูลร้านและชำระเงิน'],
+['pages','file','หน้าเว็บไซต์','เนื้อหาและเงื่อนไข'],
+['reviews','star','รีวิวสินค้า','ตรวจสอบรีวิว'],
+['support','help','บริการลูกค้า','ข้อความติดต่อ'],
+['audit','file','ประวัติการทำงาน','ตรวจสอบการเปลี่ยนแปลง']
+];
+async function renderAdminHome(app){
+ if(!isStaff()){app.innerHTML='<div class="empty">ไม่มีสิทธิ์เข้าถึงหน้านี้</div>';return}
+ let d;try{d=await api('/api/admin/dashboard')}catch{d={stats:{}}}
+ const s=d.stats||{};
+ app.innerHTML='<div class="page-head"><div><h1>จัดการ ORmorstore</h1><p>ภาพรวมและเครื่องมือสำหรับทีมงาน</p></div><span class="pill">หลังบ้าน</span></div><div class="grid-3">'+[['ยอดขายที่ยืนยันแล้ว',money(s.revenue)],['คำสั่งซื้อทั้งหมด',s.orders||0],['รอตรวจสอบสลิป',s.pending_payment||0],['กำลังดำเนินการ',s.working||0],['สมาชิกทั้งหมด',s.members||0],['ตัวแทนทั้งหมด',s.agents||0]].map(x=>'<div class="stat-card"><div class="stat-label">'+x[0]+'</div><div class="stat-value">'+x[1]+'</div></div>').join('')+'</div><section class="section"><div class="section-head"><div><h2 class="section-title">เมนูจัดการทั้งหมด</h2><div class="section-sub">เลือกเมนูเพื่อจัดการร้านค้า</div></div></div><div class="admin-menu">'+adminMenu.map(m=>'<button class="admin-link" onclick="loadAdmin(\''+m[0]+'\')"><span class="category-icon">'+ico(m[1])+'</span><span><strong>'+m[2]+'</strong><small>'+m[3]+'</small></span></button>').join('')+'</div></section><section class="section panel"><div class="section-head"><div><h2 class="section-title">คำสั่งซื้อล่าสุด</h2></div><button class="link-btn" onclick="loadAdmin(\'orders\')">ดูทั้งหมด '+ico('arrow')+'</button></div><div class="stack">'+(d.latest||[]).map(o=>'<div class="row-between order-item"><div><b>'+esc(o.order_no)+'</b><small class="muted" style="display:block">'+esc(o.customer_name)+'</small></div><div style="text-align:right">'+statusBadge(o.status)+'<b style="display:block;margin-top:5px">'+money(o.total)+'</b></div></div>').join('')+'</div></section>';
+}
+async function loadAdmin(section){state.adminSection=section;try{state.adminData=await api('/api/admin/'+section)}catch{state.adminData=[];toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}state.view='admin-section';render()}
+function adminBack(){state.view='admin';render()}
+function renderAdminSection(app){
+ const s=state.adminSection,d=state.adminData;
+ const meta=adminMenu.find(x=>x[0]===s)||[s,'file',s,''];
+ if(s==='settings'){app.innerHTML=settingsPage(d);return}
+ if(s==='announcements'){app.innerHTML=annAdminPage(Array.isArray(d)?d:[]);return}
+ if(s==='dashboard'){state.view='admin';renderAdminHome(app);return}
+ if(s==='reports'){app.innerHTML=reportsPage(d||{});return}
+ const rows=Array.isArray(d)?d:[];
+ app.innerHTML='<div class="page-head"><div><button class="link-btn" onclick="adminBack()">'+ico('back')+' กลับหน้าเมนู</button><h1 style="margin-top:9px">'+meta[2]+'</h1><p>'+meta[3]+'</p></div>'+(['products','categories','coupons','pages'].includes(s)?'<button class="btn btn-primary btn-sm" onclick="createAdminItem(\''+s+'\')">'+ico('plus')+' เพิ่มใหม่</button>':'')+'</div>'+adminTable(s,rows);
+}
+function displayVal(k,v){
+ if(v===null||v===undefined||v==='')return '-';
+ if(['price','sale_price','total','amount','subtotal','discount','cost','lifetime_spend','commission_rate'].includes(k))return ['commission_rate'].includes(k)?v+'%':money(v);
+ if(k==='status'||k==='payment_status')return statusBadge(v);
+ if(k.endsWith('_json'))return '<span class="small muted">'+esc(JSON.stringify(parse(v,v)).slice(0,95))+'</span>';
+ if(k==='created_at'||k==='updated_at'||k==='published_at')return '<span class="small">'+esc(new Date(v).toLocaleString('th-TH'))+'</span>';
+ if(k==='slip_key'&&v)return '<a target="_blank" href="/api/files/'+esc(v)+'?preview=1">ดูสลิป</a>';
+ if(typeof v==='string'&&v.length>120)return '<span title="'+esc(v)+'">'+esc(v.slice(0,115))+'…</span>';
+ return esc(String(v));
+}
+function adminTable(section,rows){
+ if(!rows.length)return '<div class="empty">'+ico('file')+'<div>ยังไม่มีข้อมูล</div></div>';
+ const prefer={
+ orders:['order_no','customer_name','total','payment_status','status','created_at'],
+ payments:['order_no','customer_name','amount','slip_key','status','created_at'],
+ products:['name','category_name','price','stock','status'],
+ categories:['name','slug','sort_order','is_active'],
+ stock:['name','sku','product_type','stock','status'],
+ games:['order_no','customer_name','product_name','fields_json','status','created_at'],
+ members:['name','email','role','status','lifetime_spend','created_at'],
+ agents:['name','email','code','commission_rate','status'],
+ commissions:['order_no','agent_name','amount','status','created_at'],
+ withdrawals:['agent_name','amount','status','note','created_at'],
+ coupons:['code','discount_type','discount_value','used_count','is_active'],
+ notifications:['title','message','target_role','created_at'],
+ emails:['to_email','subject','status','created_at'],
+ team:['name','email','role','status'],
+ pages:['title','slug','updated_at'],
+ reviews:['product_name','customer_name','rating','content','status'],
+ support:['subject','customer_name','message','status','created_at'],
+ audit:['actor_name','action','entity','entity_id','created_at']
+ };
+ const cols=(prefer[section]||Object.keys(rows[0]).slice(0,5)).filter(k=>k in rows[0]);
+ return '<div class="table-wrap"><table><thead><tr>'+cols.map(c=>'<th>'+esc(({order_no:'เลขคำสั่งซื้อ',customer_name:'ลูกค้า',customer_email:'อีเมลลูกค้า',name:'ชื่อ',email:'อีเมล',status:'สถานะ',payment_status:'ชำระเงิน',total:'ยอดรวม',amount:'จำนวนเงิน',slip_key:'สลิป',created_at:'วันที่',updated_at:'แก้ไขล่าสุด',commission_rate:'คอมมิชชัน',fields_json:'ข้อมูลที่ลูกค้ากรอก',product_name:'สินค้า',agent_name:'ตัวแทน',to_email:'ผู้รับ',subject:'หัวข้อ',message:'ข้อความ',entity:'รายการ',entity_id:'รหัส',action:'การทำงาน',content:'เนื้อหา',used_count:'ใช้แล้ว',is_active:'เปิดใช้งาน'}[c]||c))+'</th>').join('')+'<th>จัดการ</th></tr></thead><tbody>'+rows.map(r=>'<tr>'+cols.map(c=>'<td>'+displayVal(c,r[c])+'</td>').join('')+'<td>'+adminRowActions(section,r)+'</td></tr>').join('')+'</tbody></table></div>';
+}
+function adminRowActions(s,r){
+ if(s==='orders'||s==='games')return '<button class="btn btn-soft btn-sm" onclick="adminOrderAction(\''+r.id+'\')">จัดการ</button>';
+ if(s==='agents')return '<div class="actions"><button class="btn btn-success btn-sm" onclick="agentStatus(\''+r.id+'\',\'approved\')">อนุมัติ</button><button class="btn btn-danger btn-sm" onclick="agentStatus(\''+r.id+'\',\'rejected\')">ปฏิเสธ</button></div>';
+ if(s==='withdrawals')return '<div class="actions"><button class="btn btn-success btn-sm" onclick="withdrawAction(\''+r.id+'\',\'paid\')">บันทึกโอนแล้ว</button><button class="btn btn-danger btn-sm" onclick="withdrawAction(\''+r.id+'\',\'reject\')">ปฏิเสธ</button></div>';
+ if(s==='payments')return '<button class="btn btn-success btn-sm" onclick="paymentAction(\''+r.order_id+'\',\'approve_payment\')">อนุมัติ</button> <button class="btn btn-danger btn-sm" onclick="paymentAction(\''+r.order_id+'\',\'reject_payment\')">ไม่ผ่าน</button>';
+ if(s==='team')return '<button class="btn btn-soft btn-sm" onclick="editTeam(\''+r.id+'\',\''+esc(r.role)+'\',\''+esc(r.status)+'\')">แก้ไขสิทธิ์</button>';
+ if(s==='reviews')return '<div class="actions"><button class="btn btn-success btn-sm" onclick="reviewStatus(\''+r.id+'\',\'approved\')">อนุมัติ</button><button class="btn btn-danger btn-sm" onclick="reviewStatus(\''+r.id+'\',\'rejected\')">ซ่อน</button></div>';
+ if(['products','categories','coupons','pages'].includes(s))return '<div class="actions"><button class="btn btn-soft btn-sm" onclick="editAdminItem(\''+s+'\',\''+r.id+'\')">'+ico('edit')+'</button><button class="btn btn-danger btn-sm" onclick="deleteAdminItem(\''+s+'\',\''+r.id+'\')">'+ico('trash')+'</button></div>';
+ return '-';
+}
+function adminOrderAction(id){
+ const body='<div class="stack"><p class="small muted">เลือกการดำเนินการสำหรับคำสั่งซื้อ รายการเติมเกมทำโดยแอดมินเท่านั้น</p><div class="field"><label>หมายเหตุภายใน / ข้อความแจ้งลูกค้า</label><textarea id="orderNote" placeholder="บันทึกรายละเอียด"></textarea></div><div class="field"><label>รายละเอียดส่งมอบ (ถ้ามี)</label><textarea id="orderDelivery" placeholder="รายละเอียดที่ลูกค้าจะได้รับ"></textarea></div><div class="grid-2">'+[['approve_payment','อนุมัติชำระเงิน'],['reject_payment','ปฏิเสธสลิป'],['start','เริ่มดำเนินการ'],['waiting_info','รอข้อมูลลูกค้า'],['game_success','เติมเกมสำเร็จ'],['email_success','ดึงอีเมลสำเร็จ'],['delivered','ส่งมอบสินค้า'],['complete','ปิดคำสั่งซื้อ'],['cancel','ยกเลิก'],['refund','บันทึกคืนเงิน']].map(x=>'<button class="btn '+(x[0]==='reject_payment'||x[0]==='cancel'?'btn-danger':'btn-soft')+'" onclick="runOrderAction(\''+id+'\',\''+x[0]+'\')">'+x[1]+'</button>').join('')+'</div></div>';
+ openModal('จัดการคำสั่งซื้อ',body,'<button class="btn btn-soft" onclick="closeModal()">ปิด</button>',true);
+}
+async function runOrderAction(id,action){try{await api('/api/admin/orders/'+id,{method:'PATCH',body:{action,note:$('#orderNote').value,delivered_text:$('#orderDelivery').value,reason:$('#orderNote').value}});closeModal();toast('อัปเดตคำสั่งซื้อเรียบร้อย');loadAdmin(state.adminSection)}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}}
+async function paymentAction(id,action){let reason='';if(action==='reject_payment')reason=prompt('ระบุเหตุผลที่ไม่อนุมัติสลิป')||'กรุณาส่งสลิปใหม่';try{await api('/api/admin/orders/'+id,{method:'PATCH',body:{action,reason}});toast('บันทึกผลการตรวจสอบแล้ว');loadAdmin('payments')}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}}
+async function agentStatus(id,status){try{await api('/api/admin/agents/'+id,{method:'PATCH',body:{status}});toast('บันทึกสถานะตัวแทนแล้ว');loadAdmin('agents')}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}}
+async function withdrawAction(id,action){const note=action==='paid'?(prompt('หมายเหตุ / เลขอ้างอิงการโอน')||'โอนเงินแล้ว'):(prompt('เหตุผลที่ปฏิเสธ')||'');try{await api('/api/admin/withdrawals/'+id,{method:'PATCH',body:{action,note}});toast('บันทึกคำขอถอนเงินแล้ว');loadAdmin('withdrawals')}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}}
+async function reviewStatus(id,status){try{await api('/api/admin/reviews/'+id,{method:'PATCH',body:{status}});toast('อัปเดตรีวิวแล้ว');loadAdmin('reviews')}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}}
+function editTeam(id,role,status){openModal('แก้ไขสิทธิ์ทีมงาน','<div class="field"><label>บทบาท</label><select id="teamRole">'+['owner','admin','finance','game_operator','support','products','member'].map(x=>'<option '+(role===x?'selected':'')+'>'+x+'</option>').join('')+'</select></div><div class="field"><label>สถานะ</label><select id="teamStatus"><option value="active">ใช้งาน</option><option value="inactive" '+(status==='inactive'?'selected':'')+'>ระงับ</option></select></div>','<button class="btn btn-soft" onclick="closeModal()">ยกเลิก</button><button class="btn btn-primary" onclick="saveTeam(\''+id+'\')">บันทึก</button>')}
+async function saveTeam(id){try{await api('/api/admin/team/'+id,{method:'PATCH',body:{role:$('#teamRole').value,status:$('#teamStatus').value}});closeModal();loadAdmin('team');toast('บันทึกสิทธิ์แล้ว')}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}}
+function createAdminItem(s){editItemForm(s,null)}
+function editAdminItem(s,id){const row=state.adminData.find(x=>x.id===id);editItemForm(s,row)}
+function editItemForm(s,row){
+ const r=row||{};
+ if(s==='products'){
+ openModal(row?'แก้ไขสินค้า':'เพิ่มสินค้า','<div class="form-grid"><div class="field"><label>ชื่อสินค้า</label><input id="f_name" value="'+esc(r.name||'')+'"></div><div class="field"><label>รหัสสินค้า</label><input id="f_sku" value="'+esc(r.sku||'')+'"></div><div class="field"><label>หมวดหมู่</label><select id="f_category">'+state.categories.map(c=>'<option value="'+c.id+'" '+(r.category_id===c.id?'selected':'')+'>'+esc(c.name)+'</option>').join('')+'</select></div><div class="field"><label>ประเภทสินค้า</label><select id="f_product_type">'+['app','game','font'].map(x=>'<option '+(r.product_type===x?'selected':'')+'>'+x+'</option>').join('')+'</select></div><div class="field"><label>ราคาปกติ</label><input id="f_price" type="number" value="'+(r.price??'')+'"></div><div class="field"><label>ราคาพิเศษ</label><input id="f_sale_price" type="number" value="'+(r.sale_price??'')+'"></div><div class="field"><label>ต้นทุนภายใน</label><input id="f_cost" type="number" value="'+(r.cost??0)+'"></div><div class="field"><label>สต็อก</label><input id="f_stock" type="number" value="'+(r.stock??0)+'"></div><div class="field"><label>รูปภาพ URL (หนึ่ง URL ต่อบรรทัด)</label><textarea id="f_images">'+parse(r.images_json,[]).map(x=>x.url||x).join('\n')+'</textarea></div><div class="field"><label>ระยะเวลาใช้งาน</label><input id="f_duration" value="'+esc(r.duration||'')+'"></div><div class="field"><label>สถานะ</label><select id="f_status"><option value="active">เปิดขาย</option><option value="hidden" '+(r.status==='hidden'?'selected':'')+'>ซ่อน</option></select></div><div class="field"><label>ค่าคอมมิชชัน (%)</label><input id="f_commission_rate" type="number" value="'+(r.commission_rate??0)+'"></div></div><div class="field"><label>รายละเอียดสินค้า</label><textarea id="f_description">'+esc(r.description||'')+'</textarea></div><div class="field"><label>เงื่อนไขการใช้งาน</label><textarea id="f_terms">'+esc(r.terms||'')+'</textarea></div><div class="field"><label>ช่องข้อมูลที่ลูกค้าต้องกรอก (JSON)</label><textarea id="f_requires_fields_json">'+esc(JSON.stringify(parse(r.requires_fields_json,[]),null,2))+'</textarea><small>ตัวอย่าง: [{"key":"uid","label":"UID","required":true}]</small></div><label><input type="checkbox" id="f_featured" '+(r.featured?'checked':'')+'> สินค้าแนะนำ</label> <label><input type="checkbox" id="f_bestseller" '+(r.bestseller?'checked':'')+'> สินค้าขายดี</label>','<button class="btn btn-soft" onclick="closeModal()">ยกเลิก</button><button class="btn btn-primary" onclick="saveItem(\'products\',\''+(r.id||'')+'\')">บันทึกสินค้า</button>',true);
+ }else if(s==='categories'){
+ openModal(row?'แก้ไขหมวดหมู่':'เพิ่มหมวดหมู่','<div class="field"><label>ชื่อหมวดหมู่</label><input id="f_name" value="'+esc(r.name||'')+'"></div><div class="field"><label>Slug</label><input id="f_slug" value="'+esc(r.slug||'')+'"></div><div class="field"><label>รายละเอียด</label><textarea id="f_description">'+esc(r.description||'')+'</textarea></div><div class="field"><label>ลำดับแสดงผล</label><input id="f_sort_order" type="number" value="'+(r.sort_order||0)+'"></div>','<button class="btn btn-soft" onclick="closeModal()">ยกเลิก</button><button class="btn btn-primary" onclick="saveItem(\'categories\',\''+(r.id||'')+'\')">บันทึก</button>');
+ }else if(s==='coupons'){
+ openModal(row?'แก้ไขคูปอง':'เพิ่มคูปอง','<div class="form-grid"><div class="field"><label>โค้ด</label><input id="f_code" value="'+esc(r.code||'')+'"></div><div class="field"><label>รูปแบบส่วนลด</label><select id="f_discount_type"><option value="fixed">จำนวนเงิน</option><option value="percent">เปอร์เซ็นต์</option></select></div><div class="field"><label>มูลค่าส่วนลด</label><input id="f_discount_value" type="number" value="'+(r.discount_value||0)+'"></div><div class="field"><label>ยอดขั้นต่ำ</label><input id="f_min_total" type="number" value="'+(r.min_total||0)+'"></div><div class="field"><label>จำนวนสิทธิ์</label><input id="f_max_uses" type="number" value="'+(r.max_uses||'')+'"></div><div class="field"><label>สถานะ</label><select id="f_is_active"><option value="1">เปิดใช้งาน</option><option value="0">ปิดใช้งาน</option></select></div></div>','<button class="btn btn-soft" onclick="closeModal()">ยกเลิก</button><button class="btn btn-primary" onclick="saveItem(\'coupons\',\''+(r.id||'')+'\')">บันทึกคูปอง</button>');
+ }else if(s==='pages'){
+ openModal(row?'แก้ไขหน้าเว็บไซต์':'เพิ่มหน้าเว็บไซต์','<div class="field"><label>ชื่อหน้า</label><input id="f_title" value="'+esc(r.title||'')+'"></div><div class="field"><label>Slug</label><input id="f_slug" value="'+esc(r.slug||'')+'"></div><div class="field"><label>เนื้อหา HTML</label><textarea id="f_content_html" style="min-height:220px">'+esc(r.content_html||'')+'</textarea></div>','<button class="btn btn-soft" onclick="closeModal()">ยกเลิก</button><button class="btn btn-primary" onclick="saveItem(\'pages\',\''+(r.id||'')+'\')">บันทึกหน้า</button>',true);
+ }
+}
+async function saveItem(section,id){
+ try{
+ let b={};
+ if(section==='products'){
+  b={name:$('#f_name').value,sku:$('#f_sku').value||null,slug:slugFrom($('#f_name').value),category_id:$('#f_category').value,product_type:$('#f_product_type').value,price:Number($('#f_price').value||0),sale_price:$('#f_sale_price').value===''?null:Number($('#f_sale_price').value),cost:Number($('#f_cost').value||0),stock:Number($('#f_stock').value||0),images_json:$('#f_images').value.split('\n').filter(Boolean).map(url=>({url})),duration:$('#f_duration').value,status:$('#f_status').value,commission_rate:Number($('#f_commission_rate').value||0),description:$('#f_description').value,terms:$('#f_terms').value,requires_fields_json:JSON.parse($('#f_requires_fields_json').value||'[]'),featured:$('#f_featured').checked,bestseller:$('#f_bestseller').checked};
+ }else if(section==='categories')b={name:$('#f_name').value,slug:$('#f_slug').value||slugFrom($('#f_name').value),description:$('#f_description').value,sort_order:Number($('#f_sort_order').value||0),is_active:1};
+ else if(section==='coupons')b={code:$('#f_code').value.toUpperCase(),discount_type:$('#f_discount_type').value,discount_value:Number($('#f_discount_value').value||0),min_total:Number($('#f_min_total').value||0),max_uses:Number($('#f_max_uses').value||0)||null,is_active:Number($('#f_is_active').value)};
+ else if(section==='pages')b={title:$('#f_title').value,slug:$('#f_slug').value||slugFrom($('#f_title').value),content_html:$('#f_content_html').value};
+ await api('/api/admin/'+section+(id?'/'+id:''),{method:id?'PATCH':'POST',body:b});closeModal();toast('บันทึกข้อมูลเรียบร้อย');loadAdmin(section);
+ }catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
+}
+function slugFrom(v){return String(v||'').toLowerCase().trim().replace(/[^a-z0-9ก-๙]+/g,'-').replace(/^-|-$/g,'')+'-'+Math.random().toString(36).slice(2,5)}
+async function deleteAdminItem(s,id){if(!confirm('ยืนยันลบรายการนี้หรือไม่'))return;try{await api('/api/admin/'+s+'/'+id,{method:'DELETE'});toast('ลบรายการแล้ว');loadAdmin(s)}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}}
+function annAdminPage(rows){
+ return '<div class="page-head"><div><button class="link-btn" onclick="adminBack()">'+ico('back')+' กลับหน้าเมนู</button><h1 style="margin-top:9px">จัดการประกาศ</h1><p>สร้างประกาศสำคัญ ปักหน้าแรก แนบไฟล์ และดูตัวอย่างก่อนเผยแพร่</p></div><button class="btn btn-primary btn-sm" onclick="editAnnouncement(null)">'+ico('plus')+' เขียนประกาศ</button></div><div class="stack">'+(rows.length?rows.map(a=>'<div class="panel"><div class="row-between"><div><b>'+esc(a.title)+'</b><div class="small muted">'+esc(a.excerpt||'')+'</div><div class="row" style="margin-top:7px">'+statusBadge(a.status)+(a.important?'<span class="pill important">สำคัญ</span>':'')+(a.featured_home?'<span class="pill">หน้าแรก</span>':'')+'</div></div><div class="actions"><button class="btn btn-soft btn-sm" onclick="previewAnnouncementAdmin(\''+a.id+'\')">'+ico('eye')+'</button><button class="btn btn-soft btn-sm" onclick="editAnnouncement(\''+a.id+'\')">'+ico('edit')+'</button><button class="btn btn-danger btn-sm" onclick="deleteAnnouncement(\''+a.id+'\')">'+ico('trash')+'</button></div></div></div>').join(''):'<div class="empty">ยังไม่มีประกาศ กด “เขียนประกาศ” เพื่อเริ่มต้น</div>')+'</div>';
+}
+function editAnnouncement(id){
+ const a=id?(state.adminData||[]).find(x=>x.id===id):null;
+ const files=parse(a?.attachments_json,[]);
+ const body='<div class="field"><label>หัวข้อประกาศ</label><input id="annTitle" value="'+esc(a?.title||'')+'" placeholder="ระบุหัวข้อประกาศ"></div><div class="field"><label>ข้อความสรุป</label><textarea id="annExcerpt" rows="2">'+esc(a?.excerpt||'')+'</textarea></div><div class="row" style="flex-wrap:wrap;margin:6px 0 12px"><label class="small"><input type="checkbox" id="annImportant" '+(a?.important?'checked':'')+'> ประกาศสำคัญ</label><label class="small"><input type="checkbox" id="annFeatured" '+(a?.featured_home?'checked':'')+'> แสดงในหน้าแรก</label><label class="small">ลำดับ <input id="annPriority" type="number" style="width:75px;padding:5px;border:1px solid var(--line);border-radius:7px" value="'+(a?.priority||0)+'"></label></div><div class="row-between" style="margin-bottom:7px"><b>เนื้อหาประกาศ</b><div class="preview-bar"><button class="btn btn-soft btn-sm" onclick="toggleEditorMode()">HTML / ข้อความ</button><button class="btn btn-soft btn-sm" onclick="previewEditor()">พรีวิว</button></div></div><div class="editor-toolbar" id="editorToolbar">'+[['bold','B'],['italic','I'],['underline','U'],['formatBlock','H2'],['insertUnorderedList','•'],['insertOrderedList','1.'],['justifyLeft','≡'],['createLink','ลิงก์'],['removeFormat','ล้าง']].map(x=>'<button class="tool-btn" title="'+x[0]+'" onclick="editorCommand(\''+x[0]+'\')">'+x[1]+'</button>').join('')+'</div><div id="annEditor" class="editor" contenteditable="true">'+(a?.content_html||'<p>เริ่มเขียนประกาศของคุณที่นี่...</p>')+'</div><textarea id="annHtml" class="editor-source hidden">'+esc(a?.content_html||'')+'</textarea><div class="field" style="margin-top:14px"><label>แนบไฟล์ประกาศ (รองรับทุกไฟล์, PDF แสดงพรีวิวได้)</label><input type="file" id="annFiles" multiple><small>ไฟล์จะถูกเก็บเป็นไฟล์แนบ ลูกค้าดาวน์โหลดได้ และ PDF สามารถเปิดดูตัวอย่างได้</small></div><div id="annAttachmentList" class="stack">'+files.map(f=>'<div class="file-row" data-file=\''+esc(JSON.stringify(f))+'\'>'+ico('file')+'<span>'+esc(f.name)+'</span>'+(f.type==='application/pdf'?'<button class="btn btn-soft btn-sm" onclick="previewPdf(\''+f.id+'\',\''+esc(f.name)+'\')">พรีวิว</button>':'')+'<button class="btn btn-danger btn-sm" onclick="this.parentElement.remove()">ลบ</button></div>').join('')+'</div><div class="field"><label>สถานะ</label><select id="annStatus"><option value="draft" '+(!a||a.status==='draft'?'selected':'')+'>ฉบับร่าง</option><option value="published" '+(a?.status==='published'?'selected':'')+'>เผยแพร่</option></select></div>';
+ openModal(a?'แก้ไขประกาศ':'เขียนประกาศใหม่',body,'<button class="btn btn-soft" onclick="closeModal()">ปิด</button><button class="btn btn-cream" onclick="previewEditor()">พรีวิวประกาศ</button><button class="btn btn-primary" onclick="saveAnnouncement(\''+(a?.id||'')+'\')">บันทึกประกาศ</button>',true);
+}
+function editorCommand(cmd){
+ const ed=$('#annHtml')&&!$('#annHtml').classList.contains('hidden')?$('#annHtml'):$('#annEditor');
+ if(ed.id==='annEditor'){ed.focus();if(cmd==='createLink'){const u=prompt('ใส่ URL');if(u)document.execCommand('createLink',false,u)}else if(cmd==='formatBlock')document.execCommand('formatBlock',false,'h2');else document.execCommand(cmd,false,null)}
+}
+function toggleEditorMode(){const e=$('#annEditor'),h=$('#annHtml');if(e.classList.contains('hidden')){e.innerHTML=h.value;e.classList.remove('hidden');h.classList.add('hidden')}else{h.value=e.innerHTML;e.classList.remove('hidden');h.classList.add('hidden')}}
+function currentEditorHtml(){return $('#annEditor').classList.contains('hidden')?$('#annHtml').value:$('#annEditor').innerHTML}
+function previewEditor(){
+ const content=currentEditorHtml();openModal('พรีวิวประกาศ','<div class="preview-content">'+safeHtml(content)+'</div>','<button class="btn btn-soft" onclick="closeModal()">กลับไปแก้ไข</button>',true);
+}
+async function saveAnnouncement(id){
+ try{
+  let files=[];$('#annAttachmentList').querySelectorAll('[data-file]').forEach(el=>{try{files.push(JSON.parse(el.dataset.file))}catch{}});
+  const selected=Array.from($('#annFiles').files||[]);
+  for(const f of selected){const fd=new FormData();fd.append('file',f);const r=await api('/api/admin/files',{method:'POST',body:fd});files.push(r.file)}
+  const title=$('#annTitle').value.trim(),html=$('#annEditor').classList.contains('hidden')?$('#annHtml').value:$('#annEditor').innerHTML;
+  if(!title){toast('กรุณาระบุหัวข้อประกาศ','error');return}
+  const text=document.createElement('div');text.innerHTML=safeHtml(html);
+  const b={title,slug:slugFrom(title),excerpt:$('#annExcerpt').value,content_html:html,content_text:text.textContent,attachments:files,important:$('#annImportant').checked,featured_home:$('#annFeatured').checked,priority:Number($('#annPriority').value||0),status:$('#annStatus').value};
+  await api('/api/admin/announcements'+(id?'/'+id:''),{method:id?'PUT':'POST',body:b});
+  closeModal();toast('บันทึกประกาศเรียบร้อย');loadAdmin('announcements');
+ }catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
+}
+function previewAnnouncementAdmin(id){const a=(state.adminData||[]).find(x=>x.id===id);if(!a)return;const files=parse(a.attachments_json,[]);openModal('ตัวอย่างประกาศ','<div class="small muted">'+statusText(a.status)+'</div><h2>'+esc(a.title)+'</h2><p class="muted">'+esc(a.excerpt||'')+'</p><div class="preview-content">'+safeHtml(a.content_html)+'</div><div class="divider"></div>'+(files.map(f=>'<div class="file-row">'+ico('file')+'<span>'+esc(f.name)+'</span>'+(f.type==='application/pdf'?'<button class="btn btn-soft btn-sm" onclick="previewPdf(\''+f.id+'\',\''+esc(f.name)+'\')">พรีวิว</button>':'')+'<a class="btn btn-soft btn-sm" href="/api/files/'+f.id+'">ดาวน์โหลด</a></div>').join('')),'<button class="btn btn-soft" onclick="closeModal()">ปิด</button>',true)}
+async function deleteAnnouncement(id){if(!confirm('ยืนยันลบประกาศนี้หรือไม่'))return;try{await api('/api/admin/announcements/'+id,{method:'DELETE'});toast('ลบประกาศแล้ว');loadAdmin('announcements')}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}}
+function settingsPage(d){
+ const store=d.store||{},payment=d.payment||{},commission=d.commission||{},front=d.storefront||{};
+ return '<div class="page-head"><div><button class="link-btn" onclick="adminBack()">'+ico('back')+' กลับหน้าเมนู</button><h1 style="margin-top:9px">ตั้งค่าร้านค้า</h1><p>ข้อมูลร้าน การชำระเงิน โปรโมชั่น และการเปิดให้บริการ</p></div></div><div class="panel"><h3>ข้อมูลร้านค้า</h3><div class="form-grid"><div class="field"><label>ชื่อร้าน</label><input id="setStoreName" value="'+esc(store.name||'ORmorstore')+'"></div><div class="field"><label>คำโปรย</label><input id="setTagline" value="'+esc(store.tagline||'')+'"></div><div class="field"><label>อีเมลติดต่อ</label><input id="setEmail" value="'+esc(store.contact_email||'')+'"></div><div class="field"><label>เบอร์โทร</label><input id="setPhone" value="'+esc(store.contact_phone||'')+'"></div></div><div class="divider"></div><h3>การชำระเงินพร้อมเพย์</h3><div class="form-grid"><div class="field"><label>หมายเลขพร้อมเพย์</label><input id="setPromptpay" value="'+esc(payment.promptpay_id||'')+'" placeholder="เบอร์โทร 10 หลัก หรือเลข 13 หลัก"></div><div class="field"><label>ชื่อบัญชีรับเงิน</label><input id="setAccountName" value="'+esc(payment.account_name||'')+'"></div><div class="field"><label>เวลาชำระเงิน (นาที)</label><input id="setExpiry" type="number" value="'+(payment.expiry_minutes||30)+'"></div></div><div class="divider"></div><h3>ระบบตัวแทนและร้านค้า</h3><div class="form-grid"><div class="field"><label>ถอนเงินขั้นต่ำ</label><input id="setMinWithdraw" type="number" value="'+(commission.min_withdrawal||100)+'"></div><div class="field"><label>คอมมิชชันเริ่มต้น (%)</label><input id="setDefaultRate" type="number" value="'+(commission.default_rate||5)+'"></div><div class="field"><label>หัวข้อหน้าแรก</label><input id="setHeroTitle" value="'+esc(front.home_hero_title||'')+'"></div><div class="field"><label>ข้อความหน้าแรก</label><input id="setHeroSub" value="'+esc(front.home_hero_subtitle||'')+'"></div></div><div class="row" style="gap:18px;flex-wrap:wrap"><label><input id="setAgents" type="checkbox" '+(front.allow_agents!==false?'checked':'')+'> เปิดระบบตัวแทน</label><label><input id="setRegistration" type="checkbox" '+(front.allow_registration!==false?'checked':'')+'> เปิดรับสมาชิก</label><label><input id="setMaintenance" type="checkbox" '+(front.maintenance?'checked':'')+'> ปิดร้านชั่วคราว</label></div><div class="divider"></div><button class="btn btn-primary" onclick="saveSettings()">บันทึกการตั้งค่า</button><p class="small muted">บัญชีอีเมลสำหรับส่งแจ้งเตือนและบัญชี Google จะจัดการผ่านหน้าตั้งค่าบัญชีบริการของร้าน</p></div>';
+}
+async function saveSettings(){
+ const b={
+ store:{name:$('#setStoreName').value,tagline:$('#setTagline').value,contact_email:$('#setEmail').value,contact_phone:$('#setPhone').value},
+ payment:{promptpay_id:$('#setPromptpay').value.replace(/\D/g,''),account_name:$('#setAccountName').value,expiry_minutes:Number($('#setExpiry').value||30)},
+ commission:{min_withdrawal:Number($('#setMinWithdraw').value||100),default_rate:Number($('#setDefaultRate').value||5)},
+ storefront:{home_hero_title:$('#setHeroTitle').value,home_hero_subtitle:$('#setHeroSub').value,allow_agents:$('#setAgents').checked,allow_registration:$('#setRegistration').checked,maintenance:$('#setMaintenance').checked}
+ };
+ try{await api('/api/admin/settings',{method:'POST',body:b});toast('บันทึกการตั้งค่าแล้ว')}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
+}
+function reportsPage(d){
+ const daily=d.daily||[],max=Math.max(1,...daily.map(x=>Number(x.sales||0)));
+ return '<div class="page-head"><div><button class="link-btn" onclick="adminBack()">'+ico('back')+' กลับหน้าเมนู</button><h1 style="margin-top:9px">รายงานและสถิติ</h1><p>สรุปยอดขาย รายการสินค้า และผลการดำเนินงาน</p></div></div><div class="panel"><h3>ยอดขายรายวัน (30 วันล่าสุด)</h3><div class="stack">'+daily.map(x=>'<div class="row" style="gap:10px"><span class="small muted" style="width:85px">'+esc(x.day)+'</span><div style="height:9px;background:#e9f1f4;border-radius:99px;flex:1;overflow:hidden"><div style="height:100%;width:'+Math.max(2,Number(x.sales||0)/max*100)+'%;background:#8bb6cc;border-radius:99px"></div></div><b class="small" style="width:105px;text-align:right">'+money(x.sales)+'</b></div>').join('')||'<div class="empty">ยังไม่มีข้อมูลยอดขาย</div>'+'</div></div><div class="grid-2 section"><div class="panel"><h3>สินค้าขายดี</h3>'+(d.byProduct||[]).map(x=>'<div class="row-between small" style="padding:8px 0;border-bottom:1px solid var(--line)"><span>'+esc(x.name)+'</span><b>'+x.quantity+' ชิ้น · '+money(x.sales)+'</b></div>').join('')+'</div><div class="panel"><h3>ยอดขายตามหมวดหมู่</h3>'+(d.byCategory||[]).map(x=>'<div class="row-between small" style="padding:8px 0;border-bottom:1px solid var(--line)"><span>'+esc(x.name||'ไม่ระบุ')+'</span><b>'+money(x.sales)+'</b></div>').join('')+'</div></div>';
+}
+window.addEventListener('load',init);
+</script>
+</body>
+</html>
