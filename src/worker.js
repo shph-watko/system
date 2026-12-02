@@ -632,6 +632,21 @@ async function adminAction(req,env,user,ctx,section,rest) {
     }[section];
     if(verb==="DELETE" && restId) { await run(env,"DELETE FROM "+table+" WHERE id=?",restId); await audit(env,user,"delete",section,restId,{}); return response(req,{success:true}); }
     if(verb==="POST" || verb==="PUT" || verb==="PATCH") {
+      if(section==="products") {
+        const productName=String(b.name||"").trim();
+        const productType=String(b.product_type||"app");
+        const productPrice=Number(b.price??0);
+        const categoryId=b.category_id===undefined||b.category_id===""?null:b.category_id;
+        if(!productName) return response(req,{error:"กรุณากรอกชื่อสินค้า"},400);
+        if(!["app","game","font"].includes(productType)) return response(req,{error:"ประเภทสินค้าไม่ถูกต้อง"},400);
+        if(!Number.isFinite(productPrice)||productPrice<0) return response(req,{error:"ราคาหลักไม่ถูกต้อง"},400);
+        if(categoryId && !await one(env,"SELECT id FROM categories WHERE id=?",categoryId)) return response(req,{error:"ไม่พบหมวดหมู่สินค้าที่เลือก กรุณาเลือกหมวดหมู่อีกครั้ง"},400);
+        if(b.sale_price!==null&&b.sale_price!==undefined&&b.sale_price!==""&&(!Number.isFinite(Number(b.sale_price))||Number(b.sale_price)<0)) return response(req,{error:"ราคาพิเศษไม่ถูกต้อง"},400);
+        if(b.agent_price!==null&&b.agent_price!==undefined&&b.agent_price!==""&&(!Number.isFinite(Number(b.agent_price))||Number(b.agent_price)<0)) return response(req,{error:"ราคาตัวแทนไม่ถูกต้อง"},400);
+        b.name=productName;
+        b.category_id=categoryId;
+        b.slug=String(b.slug||slugify(productName)).trim();
+      }
       const eid=restId||id(), existing=restId?await one(env,"SELECT id FROM "+table+" WHERE id=?",eid):null;
       const values=columns.map(c=>{
         let v=b[c];
@@ -641,8 +656,14 @@ async function adminAction(req,env,user,ctx,section,rest) {
         if(v===undefined) v=(c==="status"?"active":c==="is_active"?1:c==="featured"||c==="bestseller"?0:c==="images_json"||c==="delivery_files_json"||c==="requires_fields_json"||c==="option_groups_json"?"[]":c==="description"||c==="terms"||c==="content_html"?"":null);
         return v;
       });
-      if(existing) await run(env,"UPDATE "+table+" SET "+columns.map(c=>c+"=?").join(",")+(["products","pages"].includes(section)?",updated_at=CURRENT_TIMESTAMP":"")+" WHERE id=?",...values,eid);
-      else await run(env,"INSERT INTO "+table+"(id,"+columns.join(",")+") VALUES("+["?"].concat(columns.map(()=>"?")).join(",")+")",eid,...values);
+      try {
+        if(existing) await run(env,"UPDATE "+table+" SET "+columns.map(c=>c+"=?").join(",")+(["products","pages"].includes(section)?",updated_at=CURRENT_TIMESTAMP":"")+" WHERE id=?",...values,eid);
+        else await run(env,"INSERT INTO "+table+"(id,"+columns.join(",")+") VALUES("+["?"].concat(columns.map(()=>"?")).join(",")+")",eid,...values);
+      } catch(error) {
+        console.error("admin save failed",section,restId||"new",error?.stack||error?.message||String(error));
+        if(section==="products") return response(req,{error:"บันทึกสินค้าไม่สำเร็จ กรุณาตรวจสอบรหัสสินค้า/URL สินค้าว่าซ้ำหรือไม่ และเลือกหมวดหมู่ให้ถูกต้อง",code:"PRODUCT_SAVE_FAILED"},400);
+        throw error;
+      }
       await audit(env,user,existing?"update":"create",section,eid,{});
       return response(req,{success:true,id:eid});
     }
@@ -1054,7 +1075,8 @@ export default {
       }
       if(url.pathname==="/health") return new Response("ok",{headers:{"Content-Type":"text/plain"}});
       return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-cache","X-Content-Type-Options":"nosniff","Referrer-Policy":"strict-origin-when-cross-origin","X-Frame-Options":"SAMEORIGIN","Permissions-Policy":"camera=(), microphone=(), geolocation=()"}});
-    } catch {
+    } catch(error) {
+      console.error("Unhandled Worker request",req.method,new URL(req.url).pathname,error?.stack||error?.message||String(error));
       if(new URL(req.url).pathname.startsWith("/api/")) return fail(req,500);
       return new Response("เกิดข้อผิดพลาด ไม่สามารถทำรายการได้",{status:500});
     }
