@@ -366,7 +366,8 @@ async function getFile(env,fileId,user,inline,announcementId) {
   }
   if(!allowed) {
     const products=await all(env,"SELECT id,images_json FROM products WHERE status='active'");
-    allowed=products.some(p=>jsonParse(p.images_json,[]).some(x=>x.id===fileId));
+    const publicFileUrl="/api/files/"+fileId;
+    allowed=products.some(p=>jsonParse(p.images_json,[]).some(x=>x?.id===fileId || x===publicFileUrl || x?.url===publicFileUrl));
   }
   if(!allowed && user) {
     const proofs=await all(env,"SELECT w.proof_key,a.user_id FROM withdrawals w JOIN agents a ON a.id=w.agent_id WHERE w.proof_key IS NOT NULL");
