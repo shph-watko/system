@@ -383,13 +383,14 @@ async function filterCategory(id){const cat=state.categories.find(c=>c.id===id);
 function openProduct(id){state.activeProduct=state.products.find(p=>p.id===id);if(!state.activeProduct){toast('ไม่พบสินค้า','error');return}go('product')}
 function productFieldKey(field){return String(field.key||'field').replace(/[^a-zA-Z0-9_-]/g,'_')}
 function productQuestionHtml(f){
- const key=productFieldKey(f),label=esc(f.label||key),required=f.required?' required':'',mark=f.required?' *':'',type=f.type||'text',choices=Array.isArray(f.options)?f.options:[];
+ const key=productFieldKey(f),label=esc(f.label||key),required=f.required?' required':'',mark=f.required?' *':'',type=f.type||'text',choices=Array.isArray(f.options)?f.options:[],condition=f.required_if||null;
  let input='';
  if(type==='textarea')input='<textarea id="pf_'+key+'" placeholder="'+esc(f.placeholder||'กรอกคำตอบ')+'"'+required+'></textarea>';
- else if(type==='select')input='<select id="pf_'+key+'"'+required+'><option value="">-- เลือกคำตอบ --</option>'+choices.map(x=>'<option value="'+esc(x)+'">'+esc(x)+'</option>').join('')+'</select>';
- else if(type==='radio')input='<div class="stack" style="gap:8px">'+choices.map((x,i)=>'<label class="order-item" style="display:flex;align-items:center;gap:10px"><input type="radio" name="pf_'+key+'" value="'+esc(x)+'" '+(f.required?'required':'')+'><span>'+esc(x)+'</span></label>').join('')+'</div>';
+ else if(type==='select')input='<select id="pf_'+key+'" onchange="updateConditionalProductQuestions()"'+required+'><option value="">-- เลือกคำตอบ --</option>'+choices.map(x=>'<option value="'+esc(x)+'">'+esc(x)+'</option>').join('')+'</select>';
+ else if(type==='radio')input='<div class="stack" style="gap:8px">'+choices.map((x,i)=>'<label class="order-item" style="display:flex;align-items:center;gap:10px"><input type="radio" name="pf_'+key+'" value="'+esc(x)+'" onchange="updateConditionalProductQuestions()" '+(f.required?'required':'')+'><span>'+esc(x)+'</span></label>').join('')+'</div>';
  else input='<input id="pf_'+key+'" type="'+(type==='email'?'email':type==='number'?'number':'text')+'" placeholder="'+esc(f.placeholder||'กรอกคำตอบ')+'"'+required+'>';
- return '<div class="field"><label>'+label+mark+'</label>'+input+'</div>';
+ const hidden=condition?' style="display:none" data-condition-key="'+esc(productFieldKey({key:condition.key}))+'" data-condition-value="'+esc(condition.value)+'"':'';
+ return '<div class="field" id="productFieldWrap_'+key+'"'+hidden+'><label>'+label+mark+'</label>'+input+'</div>';
 }
 function productOptionGroupHtml(g){
  const choices=Array.isArray(g.options)?g.options:[];
@@ -441,6 +442,24 @@ function selectedProductGroups(){
  }
  return selected;
 }
+function updateConditionalProductQuestions(){
+ const p=state.activeProduct;if(!p)return;
+ const fields=parse(p.requires_fields_json,[]);
+ const current={};
+ for(const f of fields){
+  const key=productFieldKey(f);
+  if(f.type==='radio'){const selected=Array.from(document.getElementsByName('pf_'+key)).find(x=>x.checked);current[f.key]=selected?.value||''}
+  else current[f.key]=$('#pf_'+key)?.value||'';
+ }
+ for(const f of fields){
+  if(!f.required_if)continue;
+  const key=productFieldKey(f),wrap=$('#productFieldWrap_'+key);
+  if(!wrap)continue;
+  const visible=String(current[f.required_if.key]||'')===String(f.required_if.value||'');
+  wrap.style.display=visible?'':'none';
+  if(!visible){const el=$('#pf_'+key);if(el)el.value='';document.getElementsByName('pf_'+key).forEach(x=>x.checked=false)}
+ }
+}
 function selectedProductFormValues(){
  const p=state.activeProduct;if(!p)return {};
  const fields=parse(p.requires_fields_json,[]),values={};
@@ -450,7 +469,8 @@ function selectedProductFormValues(){
   if((f.type||'text')==='radio'){
    const picked=Array.from(document.getElementsByName('pf_'+key)).find(x=>x.checked);value=picked?.value||'';
   }else value=$('#pf_'+key)?.value||'';
-  if(f.required&&!String(value).trim()){toast('กรุณาตอบคำถาม: '+(f.label||'ข้อมูลที่จำเป็น'),'error');return null}
+  const conditionalRequired=!!(f.required_if&&String(values[f.required_if.key]||'')===String(f.required_if.value||''));
+  if((f.required||conditionalRequired)&&!String(value).trim()){toast('กรุณาตอบคำถาม: '+(f.label||'ข้อมูลที่จำเป็น'),'error');return null}
   if(value&&f.type==='email'&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)){toast('กรุณากรอกอีเมลให้ถูกต้อง','error');return null}
   if(value&&['select','radio'].includes(f.type)&&Array.isArray(f.options)&&f.options.length&&!f.options.includes(value)){toast('กรุณาเลือกคำตอบจากรายการ','error');return null}
   values[f.key]=value;
@@ -807,8 +827,9 @@ function createAdminItem(s){editItemForm(s,null)}
 function productEditorId(){return 'pe_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8)}
 function productEditorDefaults(type){
  if(type==='font')return [
-  {key:'gmail',label:'อีเมล Gmail สำหรับรับไฟล์',type:'email',placeholder:'your-email@gmail.com',required:true,options:[]},
-  {key:'line_id',label:'LINE ID สำหรับติดต่อกลับ (ถ้ามี)',type:'text',placeholder:'กรอก LINE ID',required:false,options:[]}
+  {key:'delivery_contact',label:'ช่องทางที่สะดวกรับไฟล์',type:'radio',placeholder:'',required:true,options:['Gmail','LINE ID']},
+  {key:'gmail',label:'อีเมล Gmail สำหรับรับไฟล์',type:'email',placeholder:'your-email@gmail.com',required:false,required_if:{key:'delivery_contact',value:'Gmail'},options:[]},
+  {key:'line_id',label:'LINE ID สำหรับติดต่อกลับ',type:'text',placeholder:'กรอก LINE ID',required:false,required_if:{key:'delivery_contact',value:'LINE ID'},options:[]}
  ];
  if(type==='game')return [
   {key:'uid',label:'UID ผู้เล่น',type:'text',placeholder:'กรอก UID ในเกม',required:true,options:[]},
@@ -818,7 +839,7 @@ function productEditorDefaults(type){
 }
 function initProductEditor(product){
  const r=product||{},type=r.product_type||'app';
- state.productEditorFields=parse(r.requires_fields_json,[]).map((f,i)=>({key:String(f.key||('question_'+i)).replace(/[^a-zA-Z0-9_-]/g,'_'),label:f.label||'',type:f.type||'text',placeholder:f.placeholder||'',required:!!f.required,options:Array.isArray(f.options)?f.options.map(String):[]}));
+ state.productEditorFields=parse(r.requires_fields_json,[]).map((f,i)=>({key:String(f.key||('question_'+i)).replace(/[^a-zA-Z0-9_-]/g,'_'),label:f.label||'',type:f.type||'text',placeholder:f.placeholder||'',required:!!f.required,required_if:f.required_if||null,options:Array.isArray(f.options)?f.options.map(String):[]}));
  state.productEditorGroups=parse(r.option_groups_json,[]).map((g,i)=>({id:String(g.id||productEditorId()),title:g.title||g.label||('กลุ่มตัวเลือก '+(i+1)),required:g.required!==false,options:Array.isArray(g.options)?g.options.map(o=>({id:String(o.id||productEditorId()),label:o.label||'',price_delta:Number(o.price_delta??o.price??0)})):[]}));
  if(!state.productEditorFields.length)state.productEditorFields=productEditorDefaults(type);
  if(type==='game'&&!state.productEditorGroups.length)state.productEditorGroups=[{id:productEditorId(),title:'เลือกแพ็กเกจเติมเกม',required:true,options:[]}];
@@ -898,7 +919,7 @@ async function saveItem(section,id){
  if(section==='tiers')b={name:$('#f_name').value,min_spend:Number($('#f_min_spend').value||0),discount_percent:Number($('#f_discount_percent').value||0),benefits:$('#f_benefits').value.split('\n').map(x=>x.trim()).filter(Boolean),sort_order:Number($('#f_sort_order').value||0)};
  else if(section==='options')b={product_id:$('#f_product_id').value,label:$('#f_label').value,price:Number($('#f_price').value||0),stock:Number($('#f_stock').value||0),sort_order:Number($('#f_sort_order').value||0)};
  else if(section==='products'){
-  const imgFiles=Array.from($('#f_imageFiles')?.files||[]);const imageRows=$('#f_images').value.split('\n').filter(Boolean).map(url=>({url}));for(const f of imgFiles){const fd=new FormData();fd.append('file',f);const up=await api('/api/admin/files',{method:'POST',body:fd});imageRows.push(up.file)}const deliveryRows=[];$('#productDeliveryFiles')?.querySelectorAll('[data-file]').forEach(el=>{try{deliveryRows.push(JSON.parse(el.dataset.file))}catch{}});for(const f of Array.from($('#f_deliveryFiles')?.files||[])){const fd=new FormData();fd.append('file',f);const up=await api('/api/admin/files',{method:'POST',body:fd});deliveryRows.push(up.file)}b={name:$('#f_name').value,sku:$('#f_sku').value||null,slug:slugFrom($('#f_name').value),category_id:$('#f_category').value,product_type:$('#f_product_type').value,price:Number($('#f_price').value||0),sale_price:$('#f_sale_price').value===''?null:Number($('#f_sale_price').value),cost:Number($('#f_cost').value||0),stock:Number($('#f_stock').value||0),images_json:imageRows,delivery_files_json:deliveryRows,duration:$('#f_duration').value,status:$('#f_status').value,commission_rate:Number($('#f_commission_rate').value||0),description:$('#f_description').value,terms:$('#f_terms').value,requires_fields_json:(state.productEditorFields||[]).filter(f=>String(f.label||'').trim()).map(f=>({key:f.key||productEditorId(),label:String(f.label).trim(),type:f.type||'text',placeholder:f.placeholder||'',required:!!f.required,options:Array.isArray(f.options)?f.options:[]})),option_groups_json:(state.productEditorGroups||[]).map(g=>({id:g.id||productEditorId(),title:String(g.title||'').trim(),required:g.required!==false,options:(g.options||[]).filter(o=>String(o.label||'').trim()).map(o=>({id:o.id||productEditorId(),label:String(o.label).trim(),price_delta:Number(o.price_delta||0)}))})).filter(g=>g.title),featured:$('#f_featured').checked,bestseller:$('#f_bestseller').checked};
+  const imgFiles=Array.from($('#f_imageFiles')?.files||[]);const imageRows=$('#f_images').value.split('\n').filter(Boolean).map(url=>({url}));for(const f of imgFiles){const fd=new FormData();fd.append('file',f);const up=await api('/api/admin/files',{method:'POST',body:fd});imageRows.push(up.file)}const deliveryRows=[];$('#productDeliveryFiles')?.querySelectorAll('[data-file]').forEach(el=>{try{deliveryRows.push(JSON.parse(el.dataset.file))}catch{}});for(const f of Array.from($('#f_deliveryFiles')?.files||[])){const fd=new FormData();fd.append('file',f);const up=await api('/api/admin/files',{method:'POST',body:fd});deliveryRows.push(up.file)}b={name:$('#f_name').value,sku:$('#f_sku').value||null,slug:slugFrom($('#f_name').value),category_id:$('#f_category').value,product_type:$('#f_product_type').value,price:Number($('#f_price').value||0),sale_price:$('#f_sale_price').value===''?null:Number($('#f_sale_price').value),cost:Number($('#f_cost').value||0),stock:Number($('#f_stock').value||0),images_json:imageRows,delivery_files_json:deliveryRows,duration:$('#f_duration').value,status:$('#f_status').value,commission_rate:Number($('#f_commission_rate').value||0),description:$('#f_description').value,terms:$('#f_terms').value,requires_fields_json:(state.productEditorFields||[]).filter(f=>String(f.label||'').trim()).map(f=>({key:f.key||productEditorId(),label:String(f.label).trim(),type:f.type||'text',placeholder:f.placeholder||'',required:!!f.required,required_if:f.required_if||null,options:Array.isArray(f.options)?f.options:[]})),option_groups_json:(state.productEditorGroups||[]).map(g=>({id:g.id||productEditorId(),title:String(g.title||'').trim(),required:g.required!==false,options:(g.options||[]).filter(o=>String(o.label||'').trim()).map(o=>({id:o.id||productEditorId(),label:String(o.label).trim(),price_delta:Number(o.price_delta||0)}))})).filter(g=>g.title),featured:$('#f_featured').checked,bestseller:$('#f_bestseller').checked};
  }else if(section==='categories')b={name:$('#f_name').value,slug:$('#f_slug').value||slugFrom($('#f_name').value),description:$('#f_description').value,sort_order:Number($('#f_sort_order').value||0),is_active:1};
  else if(section==='coupons')b={code:$('#f_code').value.toUpperCase(),discount_type:$('#f_discount_type').value,discount_value:Number($('#f_discount_value').value||0),min_total:Number($('#f_min_total').value||0),max_uses:Number($('#f_max_uses').value||0)||null,starts_at:$('#f_starts_at').value?new Date($('#f_starts_at').value).toISOString():null,ends_at:$('#f_ends_at').value?new Date($('#f_ends_at').value).toISOString():null,category_id:$('#f_category_id').value||null,product_id:$('#f_product_id').value||null,agent_id:$('#f_agent_id').value||null,is_active:Number($('#f_is_active').value)};
  else if(section==='pages')b={title:$('#f_title').value,slug:$('#f_slug').value||slugFrom($('#f_title').value),content_html:$('#f_content_html').value};
