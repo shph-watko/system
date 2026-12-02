@@ -290,13 +290,18 @@ async function createOrder(req,env,user,ctx) {
   const total=Math.max(0,Math.round((subtotal-discount)*100)/100);
   await run(env,"INSERT INTO orders(id,order_no,user_id,subtotal,discount,total,status,payment_status,agent_id,coupon_id,customer_note) VALUES(?,?,?,?,?,?,'pending_payment','unpaid',?,?,?)",oid,orderNo,user.id,subtotal,discount,total,agent?.id||null,coupon?.id||null,String(b.note||"").slice(0,500));
   for(const r of resolved) await run(env,"INSERT INTO order_items(id,order_id,product_id,name,option_name,qty,unit_price,amount,fields_json) VALUES(?,?,?,?,?,?,?,?,?)",id(),oid,r.p.id,r.p.name,r.optionName,r.qty,r.unit,r.amount,JSON.stringify(r.entered));
+  if(coupon) {
+    await run(env,"UPDATE coupons SET used_count=used_count+1 WHERE id=?",coupon.id);
+    await run(env,"INSERT INTO coupon_uses(id,coupon_id,user_id,order_id) VALUES(?,?,?,?)",id(),coupon.id,user.id,oid);
+  }
   const payment=await one(env,"SELECT value_json FROM settings WHERE key='payment'");
   const pay=jsonParse(payment?.value_json,{});
-  const payload=promptpayPayload(env.PROMPTPAY_ID,total,orderNo);
+  const promptpayId=String(env.PROMPTPAY_ID || pay.promptpay_id || "").replace(/\D/g,"");
+  const payload=promptpayPayload(promptpayId,total,orderNo);
   await audit(env,user,"create","order",oid,{order_no:orderNo,total});
   notify(env,ctx,null,"มีคำสั่งซื้อใหม่","มีคำสั่งซื้อ "+orderNo+" รอตรวจสอบการชำระเงิน","/admin/orders","คำสั่งซื้อใหม่");
   sendMailLater(env,ctx,user.email,"ยืนยันคำสั่งซื้อ "+orderNo,"ระบบได้รับคำสั่งซื้อของคุณแล้ว กรุณาชำระเงินและส่งหลักฐานในหน้ารายละเอียดคำสั่งซื้อ",orderNo,user.id);
-  return response(req,{order:{id:oid,order_no:orderNo,total,status:"pending_payment"},payment:{promptpay_payload:payload,account_name:pay.account_name||"",promptpay_id:env.PROMPTPAY_ID||""}});
+  return response(req,{order:{id:oid,order_no:orderNo,total,status:"pending_payment"},payment:{promptpay_payload:payload,account_name:pay.account_name||"",promptpay_id:promptpayId}});
 }
 async function adminAction(req,env,user,ctx,section,rest) {
   if(!can(user,section,env)) return fail(req,403);
@@ -319,8 +324,9 @@ async function adminAction(req,env,user,ctx,section,rest) {
       await run(env,"UPDATE orders SET status=?,payment_status=CASE WHEN ?='refunded' THEN 'refunded' ELSE payment_status END,updated_at=CURRENT_TIMESTAMP WHERE id=?",next[0],next[0],oid);
       const kind=action==="game_success"?"game":action==="email_success"?"email":"manual";
       await run(env,"INSERT INTO fulfillments(id,order_id,admin_id,kind,status,note,delivered_text) VALUES(?,?,?,?,?,?,?)",id(),oid,user.id,kind,next[0],String(b.note||"").slice(0,500),String(b.delivered_text||"").slice(0,2000));
-      if(action==="complete") {
+      if(action==="complete" && o.status!=="completed") {
         await run(env,"UPDATE users SET lifetime_spend=lifetime_spend+?,points=points+? WHERE id=?",o.total,Math.floor(o.total),o.user_id);
+        await run(env,"UPDATE products SET stock=CASE WHEN stock>0 THEN MAX(0,stock-COALESCE((SELECT SUM(qty) FROM order_items WHERE order_id=? AND product_id=products.id),0)) ELSE stock END WHERE id IN (SELECT product_id FROM order_items WHERE order_id=? AND product_id IS NOT NULL)",oid,oid);
         if(o.agent_id) {
           const a=await one(env,"SELECT commission_rate,commission_fixed FROM agents WHERE id=?",o.agent_id);
           const rate=Number(a?.commission_rate||0), fixed=Number(a?.commission_fixed||0);
@@ -375,7 +381,7 @@ async function adminAction(req,env,user,ctx,section,rest) {
         if(v===undefined) v=(c==="status"?"active":c==="is_active"?1:c==="featured"||c==="bestseller"?0:c==="images_json"||c==="requires_fields_json"?"[]":c==="description"||c==="terms"||c==="content_html"?"":null);
         return v;
       });
-      if(existing) await run(env,"UPDATE "+table+" SET "+columns.map(c=>c+"=?").join(",")+(section==="pages"?",updated_at=CURRENT_TIMESTAMP":",updated_at=CURRENT_TIMESTAMP")+" WHERE id=?",...values,eid);
+      if(existing) await run(env,"UPDATE "+table+" SET "+columns.map(c=>c+"=?").join(",")+(["products","pages"].includes(section)?",updated_at=CURRENT_TIMESTAMP":"")+" WHERE id=?",...values,eid);
       else await run(env,"INSERT INTO "+table+"(id,"+columns.join(",")+") VALUES("+["?"].concat(columns.map(()=>"?")).join(",")+")",eid,...values);
       await audit(env,user,existing?"update":"create",section,eid,{});
       return response(req,{success:true,id:eid});
@@ -545,7 +551,7 @@ async function api(req,env,ctx) {
       try {
         const form=await req.formData(), file=form.get("file"); if(!file) return fail(req,400);
         const uploaded=await upload(env,file,user);
-        await run(env,"INSERT INTO payments(id,order_id,amount,slip_key,slip_name,status) VALUES(?,?,?,?,?,'pending')",id(),oid,order.total,(await one(env,"SELECT object_key FROM files WHERE id=?",uploaded.id)).object_key,file.name);
+        await run(env,"INSERT INTO payments(id,order_id,amount,slip_key,slip_name,status) VALUES(?,?,?,?,?,'pending')",id(),oid,order.total,uploaded.id,file.name);
         await run(env,"UPDATE orders SET status='pending_review',payment_status='reviewing',updated_at=CURRENT_TIMESTAMP WHERE id=?",oid);
         await notify(env,ctx,null,"มีสลิปใหม่รอตรวจสอบ","มีการส่งหลักฐานชำระเงินสำหรับคำสั่งซื้อ "+order.order_no,"/admin/payments","ตรวจสอบสลิป");
         await audit(env,user,"upload_slip","order",oid,{file:uploaded.name});
@@ -602,7 +608,7 @@ async function api(req,env,ctx) {
     const a=await one(env,"SELECT * FROM agents WHERE user_id=? AND status='approved'",user.id); if(!a) return fail(req,403);
     const b=await bodyJson(req), amount=Number(b.amount||0), bal=await one(env,"SELECT COALESCE(SUM(amount),0) total FROM commissions WHERE agent_id=? AND status='available'",a.id);
     const cfg=await one(env,"SELECT value_json FROM settings WHERE key='commission'"), min=Number(jsonParse(cfg?.value_json,{}).min_withdrawal||100);
-    if(amount<min || amount>Number(bal.total)) return fail(req,400);
+    if(amount<min || amount!==Number(Number(bal.total).toFixed(2))) return fail(req,400);
     await run(env,"INSERT INTO withdrawals(id,agent_id,amount,payout_details_json) VALUES(?,?,?,?)",id(),a.id,amount,JSON.stringify(b.payout||jsonParse(a.payout_details_json,{})));
     await run(env,"UPDATE commissions SET status='reserved' WHERE agent_id=? AND status='available'",a.id);
     await notify(env,ctx,null,"มีคำขอถอนค่าคอมมิชชัน","ตัวแทน "+a.code+" ส่งคำขอถอนเงิน","/admin/withdrawals","คำขอถอนเงินใหม่");
