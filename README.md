@@ -114,6 +114,7 @@ npx wrangler deploy
 ```bash
 npx wrangler d1 execute ormorstore-db --remote --file=./migrations/0001_init.sql
 npx wrangler d1 execute ormorstore-db --remote --file=./migrations/0002_order_item_options.sql
+npx wrangler d1 execute ormorstore-db --remote --file=./migrations/0003_order_payment_expiry.sql
 ```
 
 หาก Worker ถูกอัปโหลดผ่าน Cloudflare API แล้ว ให้ตรวจสอบว่า D1 binding ชื่อ `DB` ชี้ไปที่ `ormorstore-db` และ R2 binding ชื่อ `FILES` ชี้ไป `ormorstore-assets`
@@ -121,6 +122,7 @@ npx wrangler d1 execute ormorstore-db --remote --file=./migrations/0002_order_it
 ## ข้อควรทราบก่อนรับเงินจริง
 
 - ตั้งค่า Google OAuth และ `ADMIN_EMAILS` ก่อน เจ้าของร้านจึงจะมีสิทธิ์ Owner
+- คำสั่งซื้อมีเวลาหมดอายุตามที่ตั้งในหลังบ้าน และระบบปฏิเสธการอัปโหลดสลิปหลังหมดเวลา
 - คำสั่งซื้อทั้งหมดรอแอดมินตรวจสอบสลิป ไม่มีระบบตรวจเงินเข้าอัตโนมัติ
 - เติมเกมและการดำเนินการเกี่ยวกับบัญชี/อีเมลเป็นการทำงานโดยแอดมินเอง ไม่มีการเติมเกมอัตโนมัติ
 - ตรวจสอบเงื่อนไขการจำหน่ายและไลเซนส์ของบริการแอป/ฟอนต์ที่ร้านนำมาขาย
