@@ -235,6 +235,10 @@ async function getFile(env,fileId,user,inline,announcementId) {
     const proofs=await all(env,"SELECT w.proof_key,a.user_id FROM withdrawals w JOIN agents a ON a.id=w.agent_id WHERE w.proof_key IS NOT NULL");
     allowed=proofs.some(x=>x.proof_key===fileId && x.user_id===user.id);
   }
+  if(!allowed) {
+    const storeRow=await one(env,"SELECT value_json FROM settings WHERE key='storefront'");
+    allowed=jsonParse(storeRow?.value_json,{}).banners?.some(x=>x.id===fileId)===true;
+  }
   if(!allowed) return null;
   const obj=await env.FILES.get(f.object_key);
   if(!obj) return null;
