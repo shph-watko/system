@@ -8,7 +8,9 @@
   ],
   "vars": {
     "APP_NAME": "ORmorstore",
-    "MAX_UPLOAD_MB": "25"
+    "MAX_UPLOAD_MB": "25",
+    "VAPID_PUBLIC_KEY": "BK6S47MtsH9KnPiAoIlUzLfDOcZgRlh5j0eCJy5zJpZLdndKKc109G35w1Ok4q2pFXWNMSXDSByt1aMvMtLTpLw",
+    "VAPID_SUBJECT": "https://system.hr-phonixcenter.workers.dev"
   },
   "d1_databases": [
     {
