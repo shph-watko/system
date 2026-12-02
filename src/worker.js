@@ -179,7 +179,6 @@ function sendMailLater(env,ctx,to,subject,message,orderNo,userId) {
     try { await run(env,"INSERT INTO email_logs(id,to_email,subject,status,error) VALUES(?,?,?,?,?)",id(),to,mailSubject,status,status==="failed"?"ส่งอีเมลไม่สำเร็จ":""); } catch {}
   })());
 }
-async 
 function bytesToB64Url(bytes) {
   let binary="";
   for(let i=0;i<bytes.length;i+=8192) binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+8192,bytes.length)));
