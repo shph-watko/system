@@ -305,9 +305,12 @@ function navRender(){
 function go(view){state.view=view;render();window.scrollTo({top:0,behavior:'smooth'});navRender();if(view==='shop'){api('/api/products').then(rows=>{if(state.view==='shop'){state.products=rows;render()}}).catch(()=>toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error'))}}
 async function registerStoreServiceWorker(){if(!('serviceWorker' in navigator))return null;try{return await navigator.serviceWorker.register('/sw.js',{scope:'/'})}catch{return null}}
 async function init(){
+ const welcomePush=new URLSearchParams(location.search).get('welcomePush')==='1';
+ if(welcomePush){const cleanUrl=new URL(location.href);cleanUrl.searchParams.delete('welcomePush');history.replaceState({},'',cleanUrl.pathname+cleanUrl.search+cleanUrl.hash)}
  try{await registerStoreServiceWorker();await api('/api/csrf');const me=await api('/api/me');state.user=me.user;const referral=new URLSearchParams(location.search).get('ref');const home=await api('/api/home'+(referral?'?ref='+encodeURIComponent(referral):''));state.home=home;state.products=home.products||[];state.categories=home.categories||[];state.announcements=home.announcements||[];state.pages=await api('/api/pages');const n=state.user?await api('/api/notifications'):[];$('#noticeDot').classList.toggle('hidden',!Array.isArray(n)||!n.some(x=>!x.read_at));}
  catch(e){toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
  saveCart();navRender();render();await handleAppDeepLink();
+ if(welcomePush&&state.user)showWelcomePushPrompt();
 }
 function render(){
  navRender();
@@ -485,17 +488,42 @@ async function refreshPushButton(){
   if(status)status.textContent=sub?'เปิดรับแจ้งเตือนบนอุปกรณ์นี้แล้ว':('สิทธิ์การแจ้งเตือน: '+Notification.permission);
  }catch{btn.disabled=true;btn.textContent='เปิด Web Push';if(status)status.textContent='ไม่สามารถตรวจสอบการแจ้งเตือนได้'}
 }
+function showWelcomePushPrompt(){
+ if(!state.user)return;
+ const supported='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+ const permission=supported?Notification.permission:'unsupported';
+ const note=!supported?'เบราว์เซอร์หรืออุปกรณ์นี้ยังไม่รองรับ Web Push':permission==='denied'?'การแจ้งเตือนถูกปิดไว้ในการตั้งค่าเบราว์เซอร์ คุณสามารถเปิดสิทธิ์ให้เว็บไซต์นี้ได้จากการตั้งค่าเว็บไซต์':'เมื่อกดปุ่มอนุญาต เบราว์เซอร์จะแสดงหน้าต่างขอสิทธิ์การแจ้งเตือน';
+ const body='<div style="text-align:center;padding:8px 4px 12px"><div class="stat-icon" style="width:58px;height:58px;margin:0 auto 14px">'+ico('bell')+'</div><h3 style="margin:0 0 8px">ไม่พลาดทุกความเคลื่อนไหว</h3><p class="muted small" style="line-height:1.9;margin:0">รับการแจ้งเตือนคำสั่งซื้อ การชำระเงิน การจัดส่ง ประกาศสำคัญ และข่าวสารจาก ORmorstore แม้ไม่ได้เปิดหน้าเว็บไซต์</p><p class="small muted" style="margin:12px 0 0">'+note+'</p></div>';
+ const foot='<button class="btn btn-soft" onclick="closeModal()">ไว้ภายหลัง</button>'+(supported&&permission!=='denied'?'<button class="btn btn-primary" onclick="enableWelcomeWebPush()">'+(permission==='granted'?'เปิดรับแจ้งเตือนบนอุปกรณ์นี้':'อนุญาตการแจ้งเตือน')+'</button>':'');
+ openModal('เปิดรับการแจ้งเตือนจาก ORmorstore',body,foot);
+}
+async function enableWelcomeWebPush(){
+ if(!state.user){closeModal();openLogin();return}
+ if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){toast('อุปกรณ์นี้ไม่รองรับ Web Push','error');return}
+ try{
+  const permission=Notification.permission==='granted'?'granted':await Notification.requestPermission();
+  if(permission!=='granted'){closeModal();toast(permission==='denied'?'การแจ้งเตือนถูกปิดไว้ กรุณาเปิดสิทธิ์เว็บไซต์นี้ในการตั้งค่าเบราว์เซอร์':'ยังไม่ได้อนุญาตการแจ้งเตือน','error');return}
+  const reg=await navigator.serviceWorker.ready;
+  let subscription=await reg.pushManager.getSubscription();
+  if(!subscription){
+   const key=await api('/api/push/public-key');if(!key.publicKey){toast('ระบบแจ้งเตือนยังไม่พร้อมใช้งาน','error');return}
+   subscription=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:base64UrlToUint8Array(key.publicKey)});
+  }
+  await api('/api/push/subscribe',{method:'POST',body:subscription.toJSON()});
+  closeModal();toast('เปิดรับการแจ้งเตือนบนอุปกรณ์นี้แล้ว');refreshPushButton();
+ }catch{toast('ไม่สามารถตั้งค่าการแจ้งเตือนได้ กรุณาตรวจสอบสิทธิ์ของเบราว์เซอร์','error')}
+}
 async function toggleWebPush(){
  if(!state.user){openLogin();return}
  if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){toast('อุปกรณ์นี้ไม่รองรับ Web Push','error');return}
  try{
-  const permission=Notification.permission==='granted'?'granted':await Notification.requestPermission();
-  if(permission!=='granted'){toast('กรุณาอนุญาตการแจ้งเตือนจากการตั้งค่าเบราว์เซอร์','error');return}
   const reg=await navigator.serviceWorker.ready,existing=await reg.pushManager.getSubscription();
   if(existing){
    await api('/api/push/subscribe',{method:'DELETE',body:{endpoint:existing.endpoint}});
    await existing.unsubscribe();toast('ปิดการแจ้งเตือนบนอุปกรณ์นี้แล้ว');refreshPushButton();return;
   }
+  const permission=Notification.permission==='granted'?'granted':await Notification.requestPermission();
+  if(permission!=='granted'){toast('กรุณาอนุญาตการแจ้งเตือนจากการตั้งค่าเบราว์เซอร์','error');return}
   const key=await api('/api/push/public-key');if(!key.publicKey){toast('ระบบแจ้งเตือนยังไม่พร้อมใช้งาน','error');return}
   const subscription=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:base64UrlToUint8Array(key.publicKey)});
   await api('/api/push/subscribe',{method:'POST',body:subscription.toJSON()});
