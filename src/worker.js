@@ -29,7 +29,7 @@ function isOwner(user,env) { return !!user && (user.role==="owner" || csv(env.AD
 function isStaff(user,env) { return !!user && (["owner","admin","finance","game_operator","support","products"].includes(user.role) || isOwner(user,env)); }
 function can(user,section,env) {
   if (isOwner(user,env) || user?.role==="admin") return true;
-  const map={payments:["finance"],withdrawals:["finance"],commissions:["finance"],reports:["finance"],games:["game_operator"],orders:["game_operator","support","finance"],members:["support"],support:["support"],products:["products"],stock:["products"],categories:["products"],announcements:["support"]};
+  const map={payments:["finance"],withdrawals:["finance"],commissions:["finance"],reports:["finance"],games:["game_operator"],orders:["game_operator","support","finance"],members:["support"],support:["support"],products:["products"],options:["products"],stock:["products"],categories:["products"],announcements:["support"],files:["products","support"]};
   return (map[section]||[]).includes(user?.role);
 }
 async function currentUser(req,env) {
@@ -305,6 +305,18 @@ async function createOrder(req,env,user,ctx) {
 }
 async function adminAction(req,env,user,ctx,section,rest) {
   if(!can(user,section,env)) return fail(req,403);
+  if(section==="options") {
+    if(req.method==="DELETE" && rest[0]) { await run(env,"DELETE FROM product_options WHERE id=?",rest[0]); await audit(env,user,"delete","product_option",rest[0],{}); return response(req,{success:true}); }
+    const b=await bodyJson(req);
+    if(req.method==="POST" || req.method==="PATCH" || req.method==="PUT") {
+      const oid=rest[0]||id(), label=String(b.label||"").trim(), productId=String(b.product_id||"");
+      if(!label || !await one(env,"SELECT id FROM products WHERE id=?",productId)) return fail(req,400);
+      if(rest[0]) await run(env,"UPDATE product_options SET product_id=?,label=?,price=?,stock=?,sort_order=? WHERE id=?",productId,label,Number(b.price||0),Number(b.stock||0),Number(b.sort_order||0),oid);
+      else await run(env,"INSERT INTO product_options(id,product_id,label,price,stock,sort_order) VALUES(?,?,?,?,?,?)",oid,productId,label,Number(b.price||0),Number(b.stock||0),Number(b.sort_order||0));
+      await audit(env,user,rest[0]?"update":"create","product_option",oid,{label,productId});
+      return response(req,{success:true,id:oid});
+    }
+  }
   if(section==="orders" && rest.length>=1) {
     const oid=rest[0], b=await bodyJson(req), action=String(b.action||"");
     const o=await one(env,"SELECT * FROM orders WHERE id=?",oid);
@@ -448,6 +460,7 @@ async function adminGet(req,env,user,section) {
     case "orders": rows=await all(env,"SELECT o.*,u.name customer_name,u.email customer_email FROM orders o JOIN users u ON u.id=o.user_id ORDER BY o.created_at DESC LIMIT 300"); break;
     case "payments": rows=await all(env,"SELECT p.*,o.order_no,o.total,u.name customer_name,u.email FROM payments p JOIN orders o ON o.id=p.order_id JOIN users u ON u.id=o.user_id ORDER BY p.created_at DESC LIMIT 300"); break;
     case "products": rows=await all(env,"SELECT p.*,c.name category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.created_at DESC"); break;
+    case "options": rows=await all(env,"SELECT o.*,p.name product_name FROM product_options o JOIN products p ON p.id=o.product_id ORDER BY p.name,o.sort_order"); break;
     case "categories": rows=await all(env,"SELECT * FROM categories ORDER BY sort_order"); break;
     case "stock": rows=await all(env,"SELECT id,name,sku,product_type,stock,status FROM products ORDER BY stock ASC"); break;
     case "games": rows=await all(env,"SELECT o.id,o.order_no,o.status,o.payment_status,o.created_at,u.name customer_name,oi.name product_name,oi.fields_json,oi.qty FROM orders o JOIN users u ON u.id=o.user_id JOIN order_items oi ON oi.order_id=o.id JOIN products p ON p.id=oi.product_id WHERE p.product_type='game' ORDER BY o.created_at DESC LIMIT 300"); break;
@@ -494,6 +507,10 @@ async function api(req,env,ctx) {
     if(!token || token!==cookies.orm_csrf) return fail(req,403);
   }
   if(path==="/api/home" && method==="GET") return publicHome(req,env);
+  if(path==="/api/product-options" && method==="GET") {
+    const pid=url.searchParams.get("product_id"); if(!pid) return response(req,[]);
+    return response(req,await all(env,"SELECT id,product_id,label,price,stock,sort_order FROM product_options WHERE product_id=? ORDER BY sort_order,label",pid));
+  }
   if(path==="/api/products" && method==="GET") {
     const q=String(url.searchParams.get("q")||"").slice(0,80), cat=url.searchParams.get("category");
     const rows=await all(env,"SELECT p.*,c.name category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.status='active' AND (?='' OR p.name LIKE '%'||?||'%' OR p.description LIKE '%'||?||'%') AND (? IS NULL OR p.category_id=? OR c.slug=?) ORDER BY p.featured DESC,p.created_at DESC LIMIT 100",q,q,q,cat,cat,cat);
