@@ -79,9 +79,10 @@ function crc16(s) {
 }
 function promptpayPayload(raw,amount,ref) {
   let target=String(raw||"").replace(/[^0-9]/g,"");
-  if(target.length===10 && target.startsWith("0")) target="0066"+target.slice(1);
+  let targetTag="02";
+  if(target.length===10 && target.startsWith("0")) { target="0066"+target.slice(1); targetTag="01"; }
   if(target.length!==13) return "";
-  const merchant=tlv("00","A000000677010111")+tlv("01",target);
+  const merchant=tlv("00","A000000677010111")+tlv(targetTag,target);
   let p=tlv("00","01")+tlv("01","12")+tlv("29",merchant)+tlv("52","0000")+tlv("53","764")+tlv("54",Number(amount).toFixed(2))+tlv("58","TH")+tlv("62",tlv("05",String(ref).slice(0,25)))+"6304";
   return p+crc16(p);
 }
@@ -138,10 +139,16 @@ function mailHtml(title,message,orderNo) {
 function sendMailLater(env,ctx,to,subject,message,orderNo,userId) {
   if(!to) return;
   ctx.waitUntil((async()=>{
-    let status="failed";
-    try { status=await smtpSend(env,to,subject,mailHtml(subject,message,orderNo)); }
+    let status="failed", mailSubject=subject;
+    try {
+      const row=await one(env,"SELECT value_json FROM settings WHERE key='email_templates'");
+      const t=jsonParse(row?.value_json,{});
+      mailSubject=String(t.subject||"{{subject}}").replace(/\{\{subject\}\}/g,subject).slice(0,180);
+      const content=String(t.body||"{{message}}").replace(/\{\{subject\}\}/g,subject).replace(/\{\{message\}\}/g,message).replace(/\{\{order_no\}\}/g,orderNo||"");
+      status=await smtpSend(env,to,mailSubject,mailHtml(subject,content,orderNo));
+    }
     catch { status="failed"; }
-    try { await run(env,"INSERT INTO email_logs(id,to_email,subject,status,error) VALUES(?,?,?,?,?)",id(),to,subject,status,status==="failed"?"ส่งอีเมลไม่สำเร็จ":""); } catch {}
+    try { await run(env,"INSERT INTO email_logs(id,to_email,subject,status,error) VALUES(?,?,?,?,?)",id(),to,mailSubject,status,status==="failed"?"ส่งอีเมลไม่สำเร็จ":""); } catch {}
   })());
 }
 async function notify(env,ctx,userId,title,message,link,subject) {
@@ -215,6 +222,10 @@ async function getFile(env,fileId,user,inline,announcementId) {
   if(!allowed) {
     const anns=await all(env,"SELECT id,attachments_json FROM announcements WHERE status='published'");
     allowed=anns.some(a=>jsonParse(a.attachments_json,[]).some(x=>x.id===fileId));
+  }
+  if(!allowed) {
+    const products=await all(env,"SELECT id,images_json FROM products WHERE status='active'");
+    allowed=products.some(p=>jsonParse(p.images_json,[]).some(x=>x.id===fileId));
   }
   if(!allowed) return null;
   const obj=await env.FILES.get(f.object_key);
@@ -430,6 +441,30 @@ async function adminAction(req,env,user,ctx,section,rest) {
   if(section==="reviews" && rest[0]) {
     const b=await bodyJson(req);
     await run(env,"UPDATE reviews SET status=? WHERE id=?",b.status==="approved"?"approved":"rejected",rest[0]);
+    return response(req,{success:true});
+  }
+  if(section==="email-test" && req.method==="POST") {
+    if(!isOwner(user,env)) return fail(req,403);
+    const b=await bodyJson(req), to=String(b.to||user.email||"").trim(), subject=String(b.subject||"ทดสอบอีเมล ORmorstore").slice(0,180), message=String(b.message||"นี่คือข้อความทดสอบการส่งอีเมลจาก ORmorstore").slice(0,2000);
+    if(!to.includes("@")) return fail(req,400);
+    let status="failed";
+    try { status=await smtpSend(env,to,subject,mailHtml(subject,message,"")); } catch {}
+    await run(env,"INSERT INTO email_logs(id,to_email,subject,status,error) VALUES(?,?,?,?,?)",id(),to,subject,status,status==="failed"?"ส่งอีเมลไม่สำเร็จ":"");
+    return response(req,{success:status==="sent",message:status==="sent"?"ส่งอีเมลทดสอบแล้ว":"เกิดข้อผิดพลาด ไม่สามารถทำรายการได้"});
+  }
+  if(section==="notifications" && req.method==="POST") {
+    const b=await bodyJson(req), title=String(b.title||"").trim(), message=String(b.message||"").trim(), target=String(b.target||"all");
+    if(!title || !message) return fail(req,400);
+    if(b.user_id) {
+      await run(env,"INSERT INTO notifications(id,user_id,title,message,link) VALUES(?,?,?,?,?)",id(),b.user_id,title,message,String(b.link||""));
+      const targetUser=await one(env,"SELECT email FROM users WHERE id=?",b.user_id);
+      if(targetUser?.email) sendMailLater(env,ctx,targetUser.email,title,message,"",b.user_id);
+    } else {
+      await run(env,"INSERT INTO notifications(id,target_role,title,message,link) VALUES(?,?,?,?,?)",id(),target==="all"?"member":target,title,message,String(b.link||""));
+      const recipients=target==="all"?await all(env,"SELECT email FROM users WHERE status='active'"):await all(env,"SELECT email FROM users WHERE role=?",target);
+      for(const recipient of recipients) sendMailLater(env,ctx,recipient.email,title,message,"",null);
+    }
+    await audit(env,user,"create","notification",null,{title,target});
     return response(req,{success:true});
   }
   if(section==="settings" && req.method==="POST") {
