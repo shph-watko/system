@@ -1,0 +1,649 @@
+import html from "./app.html";
+import { connect } from "cloudflare:sockets";
+
+const APP_NAME = "ORmorstore";
+const DAY = 86400000;
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+function id() { return crypto.randomUUID(); }
+function rand(n) { const b = new Uint8Array(n); crypto.getRandomValues(b); return Array.from(b, x => x.toString(16).padStart(2,"0")).join(""); }
+async function hash(v) { const b = await crypto.subtle.digest("SHA-256", enc.encode(v)); return Array.from(new Uint8Array(b), x => x.toString(16).padStart(2,"0")).join(""); }
+function parseCookies(s) { const out = {}; (s || "").split(";").forEach(v => { const i=v.indexOf("="); if(i>0) out[v.slice(0,i).trim()] = decodeURIComponent(v.slice(i+1).trim()); }); return out; }
+function cookie(name,value,options) { const o=options||{}; return name+"="+encodeURIComponent(value)+"; Path=/; SameSite=Lax"+(o.httpOnly?"; HttpOnly":"")+(o.secure?"; Secure":"")+(o.maxAge!==undefined?"; Max-Age="+o.maxAge:""); }
+function response(req,data,status,extra) {
+  const h = new Headers(extra || {});
+  h.set("Content-Type","application/json; charset=utf-8");
+  h.set("Cache-Control","no-store");
+  const origin = req.headers.get("Origin");
+  if (origin && origin === new URL(req.url).origin) { h.set("Access-Control-Allow-Origin",origin); h.set("Access-Control-Allow-Credentials","true"); h.set("Vary","Origin"); }
+  return new Response(JSON.stringify(data),{status:status||200,headers:h});
+}
+function fail(req,status) { return response(req,{error:"เกิดข้อผิดพลาด ไม่สามารถทำรายการได้"},status||400); }
+async function bodyJson(req) { try { return await req.json(); } catch { return {}; } }
+async function all(env,sql,...p) { const r=await env.DB.prepare(sql).bind(...p).all(); return r.results||[]; }
+async function one(env,sql,...p) { return await env.DB.prepare(sql).bind(...p).first(); }
+async function run(env,sql,...p) { return await env.DB.prepare(sql).bind(...p).run(); }
+function csv(v) { return String(v||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean); }
+function isOwner(user,env) { return !!user && (user.role==="owner" || csv(env.ADMIN_EMAILS).includes(String(user.email||"").toLowerCase())); }
+function isStaff(user,env) { return !!user && (["owner","admin","finance","game_operator","support","products"].includes(user.role) || isOwner(user,env)); }
+function can(user,section,env) {
+  if (isOwner(user,env) || user?.role==="admin") return true;
+  const map={payments:["finance"],withdrawals:["finance"],commissions:["finance"],reports:["finance"],games:["game_operator"],orders:["game_operator","support","finance"],members:["support"],support:["support"],products:["products"],stock:["products"],categories:["products"],announcements:["support"]};
+  return (map[section]||[]).includes(user?.role);
+}
+async function currentUser(req,env) {
+  const token=parseCookies(req.headers.get("Cookie")).orm_session;
+  if(!token) return null;
+  const row=await one(env,"SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?",await hash(token),new Date().toISOString());
+  return row && row.status==="active" ? row : null;
+}
+async function requireUser(req,env) { const u=await currentUser(req,env); return u; }
+async function audit(env,actor,action,entity,entityId,details) {
+  try { await run(env,"INSERT INTO audit_logs(id,actor_id,action,entity,entity_id,details_json) VALUES(?,?,?,?,?,?)",id(),actor?.id||null,action,entity,entityId||null,JSON.stringify(details||{})); } catch {}
+}
+function safeFileName(v) { return String(v||"file").replace(/[\\\/\r\n"]/g,"_").slice(0,180); }
+function jsonParse(v,fallback) { try { return JSON.parse(v||""); } catch { return fallback; } }
+function slugify(v) {
+  const s=String(v||"").toLowerCase().trim().replace(/[^\p{L}\p{N}]+/gu,"-").replace(/^-|-$/g,"");
+  return (s||"announcement")+"-"+rand(3);
+}
+function sanitizeHtml(s) {
+  let v=String(s||"");
+  v=v.replace(/<\s*(script|style|iframe|object|embed|form|input|button|textarea|select|svg|math|video|audio|source|link|meta)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi,"");
+  v=v.replace(/<\s*(script|style|iframe|object|embed|form|input|button|textarea|select|svg|math|video|audio|source|link|meta)[^>]*\/?\s*>/gi,"");
+  v=v.replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi,"");
+  v=v.replace(/\s+(href|src)\s*=\s*("|\')\s*(javascript:|data:text\/html)[\s\S]*?\2/gi,' $1="#"');
+  v=v.replace(/<\s*([a-z0-9-]+)([^>]*)>/gi,(m,tag,attrs)=>{
+    const allow=["p","div","span","h1","h2","h3","h4","strong","b","em","i","u","s","ul","ol","li","blockquote","pre","code","br","hr","a","img","table","thead","tbody","tr","th","td"];
+    if(!allow.includes(tag.toLowerCase())) return "";
+    let a="";
+    const re=/\s+(href|src|alt|title|target|rel|class|colspan|rowspan|width|height)\s*=\s*("[^"]*"|'[^']*')/gi;
+    let m2; while((m2=re.exec(attrs))!==null) {
+      const k=m2[1].toLowerCase(), val=m2[2].slice(1,-1);
+      if((k==="href"||k==="src") && !/^(https?:|\/api\/files\/|mailto:|#)/i.test(val)) continue;
+      if(k==="target" && val!=="_blank") continue;
+      a+=" "+k+"="+JSON.stringify(val);
+    }
+    if(tag.toLowerCase()==="a") a+=' rel="noopener noreferrer"';
+    return "<"+tag.toLowerCase()+a+">";
+  });
+  v=v.replace(/<\/\s*([a-z0-9-]+)\s*>/gi,(m,tag)=>["p","div","span","h1","h2","h3","h4","strong","b","em","i","u","s","ul","ol","li","blockquote","pre","code","a","table","thead","tbody","tr","th","td"].includes(tag.toLowerCase())?"</"+tag.toLowerCase()+">":"");
+  return v;
+}
+function tlv(tag,value) { const s=String(value); return tag+String(s.length).padStart(2,"0")+s; }
+function crc16(s) {
+  let crc=0xFFFF;
+  for(let i=0;i<s.length;i++){ crc ^= s.charCodeAt(i)<<8; for(let j=0;j<8;j++) crc=(crc&0x8000)?((crc<<1)^0x1021):(crc<<1); }
+  return (crc&0xFFFF).toString(16).toUpperCase().padStart(4,"0");
+}
+function promptpayPayload(raw,amount,ref) {
+  let target=String(raw||"").replace(/[^0-9]/g,"");
+  if(target.length===10 && target.startsWith("0")) target="0066"+target.slice(1);
+  if(target.length!==13) return "";
+  const merchant=tlv("00","A000000677010111")+tlv("01",target);
+  let p=tlv("00","01")+tlv("01","12")+tlv("29",merchant)+tlv("52","0000")+tlv("53","764")+tlv("54",Number(amount).toFixed(2))+tlv("58","TH")+tlv("62",tlv("05",String(ref).slice(0,25)))+"6304";
+  return p+crc16(p);
+}
+async function b64Utf8(s) {
+  const bytes=enc.encode(s); let binary="";
+  for(let i=0;i<bytes.length;i+=8192) binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+8192,bytes.length)));
+  return btoa(binary);
+}
+async function smtpSend(env,to,subject,content) {
+  if(!env.GMAIL_USER || !env.GMAIL_APP_PASSWORD) return "not_configured";
+  const socket=connect({hostname:"smtp.gmail.com",port:465},{secureTransport:"on"});
+  const reader=socket.readable.getReader(), writer=socket.writable.getWriter();
+  let pending="";
+  async function readReply() {
+    const lines=[];
+    while(true) {
+      const part=await reader.read();
+      if(part.done) throw new Error("mail connection closed");
+      pending+=dec.decode(part.value,{stream:true});
+      let pos;
+      while((pos=pending.indexOf("\n"))>=0) {
+        const line=pending.slice(0,pos).replace(/\r$/,""); pending=pending.slice(pos+1); lines.push(line);
+        if(/^\d{3} /.test(line)) return lines.join("\n");
+      }
+    }
+  }
+  async function command(s) { await writer.write(enc.encode(s+"\r\n")); const reply=await readReply(); if(!/^[23]\d\d[ -]/.test(reply.split("\n").slice(-1)[0])) throw new Error("mail rejected"); return reply; }
+  try {
+    await readReply();
+    await command("EHLO ormorstore.app");
+    await command("AUTH LOGIN");
+    await command(await b64Utf8(env.GMAIL_USER));
+    await command(await b64Utf8(String(env.GMAIL_APP_PASSWORD).replace(/\s/g,"")));
+    await command("MAIL FROM:<"+env.GMAIL_USER+">");
+    await command("RCPT TO:<"+String(to).replace(/[<>\r\n]/g,"")+">");
+    await command("DATA");
+    const subj="=?UTF-8?B?"+await b64Utf8(subject)+"?=";
+    const body=await b64Utf8(content);
+    const folded=body.match(/.{1,76}/g)?.join("\r\n")||"";
+    const msg="From: "+APP_NAME+" <"+env.GMAIL_USER+">\r\nTo: "+to+"\r\nSubject: "+subj+"\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"+folded+"\r\n.";
+    await writer.write(enc.encode(msg+"\r\n"));
+    const reply=await readReply();
+    if(!/^250 /.test(reply.split("\n").slice(-1)[0])) throw new Error("mail delivery failed");
+    await command("QUIT");
+    return "sent";
+  } finally {
+    try { await writer.close(); } catch {}
+    try { await socket.close(); } catch {}
+  }
+}
+function mailHtml(title,message,orderNo) {
+  return '<div style="font-family:Arial,sans-serif;background:#f1f7fa;padding:28px;color:#31475a"><div style="max-width:560px;margin:auto;background:#fffdf7;border-radius:20px;padding:30px"><div style="font-weight:800;color:#5f879f;font-size:21px">ORmorstore</div><h2 style="color:#39576e">'+String(title).replace(/[<>]/g,"")+'</h2><p style="line-height:1.8">'+String(message).replace(/[<>]/g,"")+'</p>'+(orderNo?'<p style="padding:12px;background:#edf5f8;border-radius:10px">เลขคำสั่งซื้อ: <b>'+orderNo+'</b></p>':'')+'<p style="color:#8397a5;font-size:12px">ขอบคุณที่ใช้บริการ ORmorstore</p></div></div>';
+}
+function sendMailLater(env,ctx,to,subject,message,orderNo,userId) {
+  if(!to) return;
+  ctx.waitUntil((async()=>{
+    let status="failed";
+    try { status=await smtpSend(env,to,subject,mailHtml(subject,message,orderNo)); }
+    catch { status="failed"; }
+    try { await run(env,"INSERT INTO email_logs(id,to_email,subject,status,error) VALUES(?,?,?,?,?)",id(),to,subject,status,status==="failed"?"ส่งอีเมลไม่สำเร็จ":""); } catch {}
+  })());
+}
+async function notify(env,ctx,userId,title,message,link,subject) {
+  if(userId) await run(env,"INSERT INTO notifications(id,user_id,title,message,link) VALUES(?,?,?,?,?)",id(),userId,title,message,link||"");
+  else await run(env,"INSERT INTO notifications(id,target_role,title,message,link) VALUES(?,?,?,?,?)",id(),"owner",title,message,link||"");
+  if(userId) {
+    const u=await one(env,"SELECT email FROM users WHERE id=?",userId);
+    if(u?.email) sendMailLater(env,ctx,u.email,subject||title,message,"",userId);
+  } else {
+    const owners=await all(env,"SELECT email FROM users WHERE role='owner' AND status='active'");
+    for(const o of owners) sendMailLater(env,ctx,o.email,subject||title,message,"",null);
+  }
+}
+async function authStart(req,env) {
+  if(!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return new Response("เกิดข้อผิดพลาด ไม่สามารถทำรายการได้",{status:503});
+  const state=rand(24), origin=new URL(req.url).origin;
+  const redirect=origin+"/auth/callback";
+  const u=new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  u.searchParams.set("client_id",env.GOOGLE_CLIENT_ID); u.searchParams.set("redirect_uri",redirect);
+  u.searchParams.set("response_type","code"); u.searchParams.set("scope","openid email profile");
+  u.searchParams.set("state",state); u.searchParams.set("prompt","select_account");
+  return new Response(null,{status:302,headers:{Location:u.toString(),"Set-Cookie":cookie("orm_oauth_state",state,{httpOnly:true,secure:new URL(req.url).protocol==="https:",maxAge:600})}});
+}
+async function authCallback(req,env) {
+  const url=new URL(req.url), got=url.searchParams.get("state"), code=url.searchParams.get("code");
+  const saved=parseCookies(req.headers.get("Cookie")).orm_oauth_state;
+  const clear=cookie("orm_oauth_state","",{httpOnly:true,secure:url.protocol==="https:",maxAge:0});
+  if(!got || !saved || got!==saved || !code) return new Response("เข้าสู่ระบบไม่สำเร็จ",{status:400,headers:{"Set-Cookie":clear}});
+  try {
+    const redirect=url.origin+"/auth/callback";
+    const form=new URLSearchParams({code,client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,redirect_uri:redirect,grant_type:"authorization_code"});
+    const tokenRes=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:form});
+    if(!tokenRes.ok) throw new Error("oauth");
+    const token=await tokenRes.json();
+    const infoRes=await fetch("https://oauth2.googleapis.com/tokeninfo?id_token="+encodeURIComponent(token.id_token||""));
+    if(!infoRes.ok) throw new Error("identity");
+    const info=await infoRes.json();
+    if(info.aud!==env.GOOGLE_CLIENT_ID || !["accounts.google.com","https://accounts.google.com"].includes(info.iss) || info.email_verified!=="true" || Number(info.exp)*1000<Date.now()) throw new Error("invalid");
+    const profileRes=await fetch("https://www.googleapis.com/oauth2/v3/userinfo",{headers:{Authorization:"Bearer "+token.access_token}});
+    if(!profileRes.ok) throw new Error("profile");
+    const profile=await profileRes.json();
+    const email=String(profile.email||info.email||"").toLowerCase();
+    if(!email || !profile.sub) throw new Error("profile");
+    let user=await one(env,"SELECT * FROM users WHERE google_sub=?",profile.sub);
+    const admin=csv(env.ADMIN_EMAILS).includes(email);
+    if(user) {
+      const role=admin?"owner":user.role;
+      await run(env,"UPDATE users SET email=?,name=?,avatar_url=?,role=?,last_login_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?",email,profile.name||user.name,profile.picture||user.avatar_url||"",role,user.id);
+      user=await one(env,"SELECT * FROM users WHERE id=?",user.id);
+    } else {
+      const uid=id();
+      await run(env,"INSERT INTO users(id,google_sub,email,name,avatar_url,role,last_login_at) VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP)",uid,profile.sub,email,profile.name||"สมาชิก",profile.picture||"",admin?"owner":"member");
+      user=await one(env,"SELECT * FROM users WHERE id=?",uid);
+    }
+    if(user.status!=="active") throw new Error("inactive");
+    const session=rand(32), expires=new Date(Date.now()+30*DAY).toISOString();
+    await run(env,"INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)",await hash(session),user.id,expires);
+    const headers=new Headers({Location:url.origin+"/"});
+    headers.append("Set-Cookie",cookie("orm_session",session,{httpOnly:true,secure:url.protocol==="https:",maxAge:30*86400}));
+    headers.append("Set-Cookie",clear);
+    headers.append("Set-Cookie",cookie("orm_csrf",rand(18),{secure:url.protocol==="https:",maxAge:30*86400}));
+    return new Response(null,{status:302,headers});
+  } catch {
+    return new Response("เข้าสู่ระบบไม่สำเร็จ กรุณาลองอีกครั้ง",{status:400,headers:{"Set-Cookie":clear,"Location":url.origin+"/"}});
+  }
+}
+async function getFile(env,fileId,user,inline,announcementId) {
+  const f=await one(env,"SELECT * FROM files WHERE id=?",fileId);
+  if(!f) return null;
+  let allowed=!!user && (user.id===f.owner_id || isStaff(user,env));
+  if(!allowed) {
+    const anns=await all(env,"SELECT id,attachments_json FROM announcements WHERE status='published'");
+    allowed=anns.some(a=>jsonParse(a.attachments_json,[]).some(x=>x.id===fileId));
+  }
+  if(!allowed) return null;
+  const obj=await env.FILES.get(f.object_key);
+  if(!obj) return null;
+  const headers=new Headers();
+  const ct=f.content_type||"application/octet-stream";
+  headers.set("Content-Type",ct);
+  headers.set("X-Content-Type-Options","nosniff");
+  headers.set("Cache-Control","private, no-store");
+  headers.set("Content-Disposition",(inline && (ct==="application/pdf" || ct.startsWith("image/"))?"inline":"attachment")+'; filename="'+safeFileName(f.original_name)+'"');
+  return new Response(obj.body,{headers});
+}
+async function upload(env,file,owner) {
+  if(!file || !file.name) throw new Error("file");
+  const max=Number(env.MAX_UPLOAD_MB||25)*1024*1024;
+  if(file.size>max) throw new Error("size");
+  const fileId=id(), key="uploads/"+new Date().toISOString().slice(0,10)+"/"+fileId+"/"+safeFileName(file.name);
+  await env.FILES.put(key,file.stream(),{httpMetadata:{contentType:file.type||"application/octet-stream",cacheControl:"private, max-age=0"}});
+  await run(env,"INSERT INTO files(id,owner_id,object_key,original_name,content_type,size) VALUES(?,?,?,?,?,?)",fileId,owner?.id||null,key,file.name,file.type||"application/octet-stream",file.size);
+  return {id:fileId,name:file.name,type:file.type||"application/octet-stream",size:file.size,url:"/api/files/"+fileId};
+}
+async function publicHome(req,env) {
+  const products=await all(env,"SELECT p.*,c.name AS category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.status='active' ORDER BY p.featured DESC,p.bestseller DESC,p.created_at DESC LIMIT 12");
+  const categories=await all(env,"SELECT * FROM categories WHERE is_active=1 ORDER BY sort_order");
+  const announcements=await all(env,"SELECT id,title,slug,excerpt,important,featured_home,priority,published_at,attachments_json FROM announcements WHERE status='published' AND (published_at IS NULL OR published_at<=CURRENT_TIMESTAMP) ORDER BY important DESC,featured_home DESC,priority DESC,published_at DESC LIMIT 8");
+  const referral=new URL(req.url).searchParams.get("ref");
+  let refCookie="";
+  if(referral) { const a=await one(env,"SELECT id FROM agents WHERE code=? AND status='approved'",referral); if(a) refCookie=cookie("orm_ref",referral,{secure:new URL(req.url).protocol==="https:",maxAge:30*86400}); }
+  const out=response(req,{products,categories,announcements,store:await one(env,"SELECT value_json FROM settings WHERE key='store'"),storefront:await one(env,"SELECT value_json FROM settings WHERE key='storefront'")});
+  if(refCookie) out.headers.append("Set-Cookie",refCookie);
+  return out;
+}
+async function orderDetail(env,orderId) {
+  const o=await one(env,"SELECT o.*,u.name AS customer_name,u.email AS customer_email FROM orders o JOIN users u ON u.id=o.user_id WHERE o.id=?",orderId);
+  if(!o) return null;
+  o.items=await all(env,"SELECT * FROM order_items WHERE order_id=?",orderId);
+  o.payments=await all(env,"SELECT * FROM payments WHERE order_id=? ORDER BY created_at DESC",orderId);
+  o.fulfillments=await all(env,"SELECT f.*,u.name AS admin_name FROM fulfillments f LEFT JOIN users u ON u.id=f.admin_id WHERE f.order_id=? ORDER BY f.created_at DESC",orderId);
+  return o;
+}
+async function createOrder(req,env,user,ctx) {
+  const b=await bodyJson(req), items=Array.isArray(b.items)?b.items:[];
+  if(!items.length) return fail(req,400);
+  let subtotal=0; const resolved=[];
+  for(const item of items) {
+    const p=await one(env,"SELECT * FROM products WHERE id=? AND status='active'",String(item.productId||""));
+    const qty=Math.max(1,Math.min(50,Number(item.qty)||1));
+    if(!p) return fail(req,400);
+    let unit=Number(p.sale_price!==null?p.sale_price:p.price), optionName="";
+    if(item.optionId) {
+      const op=await one(env,"SELECT * FROM product_options WHERE id=? AND product_id=?",item.optionId,p.id);
+      if(!op) return fail(req,400);
+      unit=Number(op.price); optionName=op.label;
+    }
+    if(p.stock>0 && p.stock<qty) return fail(req,400);
+    const amount=unit*qty; subtotal+=amount;
+    const fields=jsonParse(p.requires_fields_json,[]);
+    const entered=item.fields||{};
+    if(fields.some(f=>f.required && !String(entered[f.key]||"").trim())) return fail(req,400);
+    resolved.push({p,qty,unit,amount,optionName,entered});
+  }
+  let coupon=null, discount=0;
+  if(b.coupon) {
+    coupon=await one(env,"SELECT * FROM coupons WHERE code=? AND is_active=1",String(b.coupon).toUpperCase());
+    if(!coupon || (coupon.max_uses && coupon.used_count>=coupon.max_uses) || (coupon.starts_at && coupon.starts_at>new Date().toISOString()) || (coupon.ends_at && coupon.ends_at<new Date().toISOString()) || subtotal<coupon.min_total) return fail(req,400);
+    if(coupon.discount_type==="percent") discount=subtotal*Number(coupon.discount_value)/100;
+    else discount=Number(coupon.discount_value);
+    discount=Math.max(0,Math.min(subtotal,discount));
+  }
+  const ref=parseCookies(req.headers.get("Cookie")).orm_ref;
+  const agent=ref?await one(env,"SELECT id FROM agents WHERE code=? AND status='approved'",ref):null;
+  const oid=id(), orderNo="OR"+new Date().toISOString().slice(2,10).replace(/-/g,"")+rand(3).toUpperCase();
+  const total=Math.max(0,Math.round((subtotal-discount)*100)/100);
+  await run(env,"INSERT INTO orders(id,order_no,user_id,subtotal,discount,total,status,payment_status,agent_id,coupon_id,customer_note) VALUES(?,?,?,?,?,?,'pending_payment','unpaid',?,?,?)",oid,orderNo,user.id,subtotal,discount,total,agent?.id||null,coupon?.id||null,String(b.note||"").slice(0,500));
+  for(const r of resolved) await run(env,"INSERT INTO order_items(id,order_id,product_id,name,option_name,qty,unit_price,amount,fields_json) VALUES(?,?,?,?,?,?,?,?,?)",id(),oid,r.p.id,r.p.name,r.optionName,r.qty,r.unit,r.amount,JSON.stringify(r.entered));
+  const payment=await one(env,"SELECT value_json FROM settings WHERE key='payment'");
+  const pay=jsonParse(payment?.value_json,{});
+  const payload=promptpayPayload(env.PROMPTPAY_ID,total,orderNo);
+  await audit(env,user,"create","order",oid,{order_no:orderNo,total});
+  notify(env,ctx,null,"มีคำสั่งซื้อใหม่","มีคำสั่งซื้อ "+orderNo+" รอตรวจสอบการชำระเงิน","/admin/orders","คำสั่งซื้อใหม่");
+  sendMailLater(env,ctx,user.email,"ยืนยันคำสั่งซื้อ "+orderNo,"ระบบได้รับคำสั่งซื้อของคุณแล้ว กรุณาชำระเงินและส่งหลักฐานในหน้ารายละเอียดคำสั่งซื้อ",orderNo,user.id);
+  return response(req,{order:{id:oid,order_no:orderNo,total,status:"pending_payment"},payment:{promptpay_payload:payload,account_name:pay.account_name||"",promptpay_id:env.PROMPTPAY_ID||""}});
+}
+async function adminAction(req,env,user,ctx,section,rest) {
+  if(!can(user,section,env)) return fail(req,403);
+  if(section==="orders" && rest.length>=1) {
+    const oid=rest[0], b=await bodyJson(req), action=String(b.action||"");
+    const o=await one(env,"SELECT * FROM orders WHERE id=?",oid);
+    if(!o) return fail(req,404);
+    if(action==="approve_payment") {
+      await run(env,"UPDATE payments SET status='approved',verified_by=?,verified_at=CURRENT_TIMESTAMP WHERE order_id=? AND status IN ('pending','rejected')",user.id,oid);
+      await run(env,"UPDATE orders SET payment_status='paid',status='processing',updated_at=CURRENT_TIMESTAMP WHERE id=?",oid);
+      await notify(env,ctx,o.user_id,"ตรวจสอบการชำระเงินแล้ว","ร้านตรวจสอบการชำระเงินเรียบร้อย กำลังดำเนินการตามคำสั่งซื้อ","/orders/"+oid,"ชำระเงินเรียบร้อย");
+    } else if(action==="reject_payment") {
+      const why=String(b.reason||"กรุณาตรวจสอบและส่งสลิปใหม่").slice(0,300);
+      await run(env,"UPDATE payments SET status='rejected',verified_by=?,verified_at=CURRENT_TIMESTAMP,rejection_reason=? WHERE order_id=? AND status='pending'",user.id,why,oid);
+      await run(env,"UPDATE orders SET payment_status='rejected',status='payment_rejected',updated_at=CURRENT_TIMESTAMP WHERE id=?",oid);
+      await notify(env,ctx,o.user_id,"ไม่สามารถยืนยันการชำระเงินได้",why,"/orders/"+oid,"ผลการตรวจสอบการชำระเงิน");
+    } else {
+      const map={start:["working","กำลังดำเนินการ"],waiting_info:["waiting_info","รอข้อมูลเพิ่มเติม"],game_success:["game_success","เติมเกมสำเร็จ"],email_success:["email_success","ดึงอีเมลเรียบร้อยแล้ว"],delivered:["delivered","ส่งมอบสินค้าแล้ว"],complete:["completed","คำสั่งซื้อสำเร็จ"],cancel:["cancelled","คำสั่งซื้อถูกยกเลิก"],refund:["refunded","คืนเงินแล้ว"]};
+      const next=map[action]; if(!next) return fail(req,400);
+      await run(env,"UPDATE orders SET status=?,payment_status=CASE WHEN ?='refunded' THEN 'refunded' ELSE payment_status END,updated_at=CURRENT_TIMESTAMP WHERE id=?",next[0],next[0],oid);
+      const kind=action==="game_success"?"game":action==="email_success"?"email":"manual";
+      await run(env,"INSERT INTO fulfillments(id,order_id,admin_id,kind,status,note,delivered_text) VALUES(?,?,?,?,?,?,?)",id(),oid,user.id,kind,next[0],String(b.note||"").slice(0,500),String(b.delivered_text||"").slice(0,2000));
+      if(action==="complete") {
+        await run(env,"UPDATE users SET lifetime_spend=lifetime_spend+?,points=points+? WHERE id=?",o.total,Math.floor(o.total),o.user_id);
+        if(o.agent_id) {
+          const a=await one(env,"SELECT commission_rate,commission_fixed FROM agents WHERE id=?",o.agent_id);
+          const rate=Number(a?.commission_rate||0), fixed=Number(a?.commission_fixed||0);
+          const amount=Math.round((o.total*rate/100+fixed)*100)/100;
+          if(amount>0) await run(env,"INSERT OR IGNORE INTO commissions(id,agent_id,order_id,amount,rate,status) VALUES(?,?,?,?,?,'available')",id(),o.agent_id,oid,amount,rate);
+        }
+      }
+      const msg=action==="game_success"?"ทีมงานเติมเกมให้เรียบร้อยแล้ว":action==="email_success"?"ทีมงานดำเนินการเกี่ยวกับอีเมลเรียบร้อยแล้ว":action==="delivered"?"สินค้าของคุณพร้อมรับแล้ว":next[1];
+      await notify(env,ctx,o.user_id,next[1],msg,"/orders/"+oid,next[1]);
+    }
+    await audit(env,user,"update","order",oid,{action});
+    return response(req,{success:true,order:await orderDetail(env,oid)});
+  }
+  if(section==="announcements") {
+    if(req.method==="GET" && rest.length===0) return response(req,await all(env,"SELECT * FROM announcements ORDER BY important DESC,featured_home DESC,priority DESC,updated_at DESC"));
+    if(req.method==="POST" || req.method==="PUT") {
+      const b=await bodyJson(req), aid=rest[0]||id(), exists=await one(env,"SELECT id FROM announcements WHERE id=?",aid);
+      const title=String(b.title||"").trim(); if(!title) return fail(req,400);
+      const slug=String(b.slug||slugify(title)).slice(0,160);
+      const content=sanitizeHtml(b.content_html||"");
+      const attachments=JSON.stringify(Array.isArray(b.attachments)?b.attachments:[]);
+      const status=b.status==="published"?"published":"draft";
+      const fields=[title,slug,String(b.excerpt||"").slice(0,500),content,String(b.content_text||"").slice(0,50000),String(b.editor_json||"").slice(0,100000),attachments,b.featured_home?1:0,b.important?1:0,Math.min(999,Number(b.priority)||0),status,status==="published"?(b.published_at||new Date().toISOString()):null];
+      if(exists) await run(env,"UPDATE announcements SET title=?,slug=?,excerpt=?,content_html=?,content_text=?,editor_json=?,attachments_json=?,featured_home=?,important=?,priority=?,status=?,published_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",...fields,aid);
+      else await run(env,"INSERT INTO announcements(id,title,slug,excerpt,content_html,content_text,editor_json,attachments_json,featured_home,important,priority,status,published_at,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",aid,...fields,user.id);
+      await audit(env,user,exists?"update":"create","announcement",aid,{title,status});
+      return response(req,{success:true,id:aid});
+    }
+    if(req.method==="DELETE" && rest[0]) { await run(env,"DELETE FROM announcements WHERE id=?",rest[0]); await audit(env,user,"delete","announcement",rest[0],{}); return response(req,{success:true}); }
+  }
+  if(section==="files" && req.method==="POST") {
+    const form=await req.formData(), file=form.get("file");
+    try { return response(req,{file:await upload(env,file,user)}); } catch { return fail(req,400); }
+  }
+  if(section==="products" || section==="categories" || section==="coupons" || section==="pages") {
+    const table={products:"products",categories:"categories",coupons:"coupons",pages:"store_pages"}[section];
+    const restId=rest[0], verb=req.method, b=verb==="DELETE"?{}:await bodyJson(req);
+    const columns={
+      products:["name","sku","slug","category_id","description","images_json","product_type","price","sale_price","cost","stock","requires_fields_json","delivery_method","duration","terms","status","featured","bestseller","commission_rate"],
+      categories:["name","slug","description","sort_order","is_active"],
+      coupons:["code","discount_type","discount_value","min_total","max_uses","starts_at","ends_at","category_id","product_id","agent_id","is_active"],
+      pages:["slug","title","content_html"]
+    }[section];
+    if(verb==="DELETE" && restId) { await run(env,"DELETE FROM "+table+" WHERE id=?",restId); await audit(env,user,"delete",section,restId,{}); return response(req,{success:true}); }
+    if(verb==="POST" || verb==="PUT" || verb==="PATCH") {
+      const eid=restId||id(), existing=restId?await one(env,"SELECT id FROM "+table+" WHERE id=?",eid):null;
+      const values=columns.map(c=>{
+        let v=b[c];
+        if(c.endsWith("_json") && typeof v!=="string") v=JSON.stringify(v||[]);
+        if(c==="content_html") v=sanitizeHtml(v||"");
+        if(["featured","bestseller","is_active"].includes(c)) v=v?1:0;
+        if(v===undefined) v=(c==="status"?"active":c==="is_active"?1:c==="featured"||c==="bestseller"?0:c==="images_json"||c==="requires_fields_json"?"[]":c==="description"||c==="terms"||c==="content_html"?"":null);
+        return v;
+      });
+      if(existing) await run(env,"UPDATE "+table+" SET "+columns.map(c=>c+"=?").join(",")+(section==="pages"?",updated_at=CURRENT_TIMESTAMP":",updated_at=CURRENT_TIMESTAMP")+" WHERE id=?",...values,eid);
+      else await run(env,"INSERT INTO "+table+"(id,"+columns.join(",")+") VALUES("+["?"].concat(columns.map(()=>"?")).join(",")+")",eid,...values);
+      await audit(env,user,existing?"update":"create",section,eid,{});
+      return response(req,{success:true,id:eid});
+    }
+  }
+  if(section==="withdrawals" && rest[0]) {
+    const b=await bodyJson(req), wid=rest[0], status=b.action==="paid"?"paid":b.action==="reject"?"rejected":b.action==="approve"?"approved":null;
+    if(!status) return fail(req,400);
+    const w=await one(env,"SELECT * FROM withdrawals WHERE id=?",wid); if(!w) return fail(req,404);
+    await run(env,"UPDATE withdrawals SET status=?,note=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",status,String(b.note||"").slice(0,300),wid);
+    if(status==="paid") {
+      await run(env,"UPDATE commissions SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE agent_id=? AND status='reserved'",w.agent_id);
+    }
+    const a=await one(env,"SELECT user_id FROM agents WHERE id=?",w.agent_id);
+    if(a) await notify(env,ctx,a.user_id,"อัปเดตคำขอถอนเงิน","สถานะคำขอถอนเงินของคุณ: "+status,"/agent","อัปเดตการถอนเงิน");
+    await audit(env,user,"update","withdrawal",wid,{status});
+    return response(req,{success:true});
+  }
+  if(section==="agents" && rest[0]) {
+    const b=await bodyJson(req), status=b.status||"approved";
+    await run(env,"UPDATE agents SET status=?,commission_rate=?,commission_fixed=? WHERE id=?",status,Number(b.commission_rate??5),Number(b.commission_fixed??0),rest[0]);
+    const a=await one(env,"SELECT user_id FROM agents WHERE id=?",rest[0]);
+    if(a) await notify(env,ctx,a.user_id,"อัปเดตสถานะตัวแทน","สถานะตัวแทนของคุณ: "+status,"/agent","อัปเดตสถานะตัวแทน");
+    await audit(env,user,"update","agent",rest[0],{status});
+    return response(req,{success:true});
+  }
+  if(section==="team" && rest[0]) {
+    if(!isOwner(user,env)) return fail(req,403);
+    const b=await bodyJson(req);
+    await run(env,"UPDATE users SET role=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",String(b.role||"member"),String(b.status||"active"),rest[0]);
+    await audit(env,user,"update","team",rest[0],{role:b.role,status:b.status});
+    return response(req,{success:true});
+  }
+  if(section==="reviews" && rest[0]) {
+    const b=await bodyJson(req);
+    await run(env,"UPDATE reviews SET status=? WHERE id=?",b.status==="approved"?"approved":"rejected",rest[0]);
+    return response(req,{success:true});
+  }
+  if(section==="settings" && req.method==="POST") {
+    if(!isOwner(user,env)) return fail(req,403);
+    const b=await bodyJson(req);
+    for(const [key,value] of Object.entries(b)) await run(env,"INSERT INTO settings(key,value_json,updated_at) VALUES(?,?,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=CURRENT_TIMESTAMP",key,JSON.stringify(value));
+    await audit(env,user,"update","settings","store",Object.keys(b));
+    return response(req,{success:true});
+  }
+  if(section==="support" && rest[0] && req.method==="POST") {
+    const b=await bodyJson(req);
+    await run(env,"INSERT INTO support_messages(id,ticket_id,user_id,message) VALUES(?,?,?,?)",id(),rest[0],user.id,String(b.message||"").slice(0,4000));
+    if(b.status) await run(env,"UPDATE support_tickets SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",b.status,rest[0]);
+    return response(req,{success:true});
+  }
+  return fail(req,404);
+}
+async function adminGet(req,env,user,section) {
+  if(!can(user,section,env)) return fail(req,403);
+  let rows=[];
+  switch(section) {
+    case "dashboard": {
+      const stats=await one(env,"SELECT (SELECT COUNT(*) FROM orders) orders,(SELECT COUNT(*) FROM orders WHERE status='pending_payment') pending_payment,(SELECT COUNT(*) FROM orders WHERE status IN ('processing','working')) working,(SELECT COUNT(*) FROM orders WHERE status='completed') completed,(SELECT COUNT(*) FROM users) members,(SELECT COUNT(*) FROM users WHERE date(created_at)=date('now')) new_members,(SELECT COALESCE(SUM(total),0) FROM orders WHERE payment_status='paid') revenue,(SELECT COUNT(*) FROM agents) agents");
+      const latest=await all(env,"SELECT o.id,o.order_no,o.total,o.status,o.payment_status,o.created_at,u.name customer_name FROM orders o JOIN users u ON u.id=o.user_id ORDER BY o.created_at DESC LIMIT 8");
+      const payments=await all(env,"SELECT p.*,o.order_no,u.name customer_name FROM payments p JOIN orders o ON o.id=p.order_id JOIN users u ON u.id=o.user_id WHERE p.status='pending' ORDER BY p.created_at DESC LIMIT 6");
+      return response(req,{stats,latest,payments});
+    }
+    case "orders": rows=await all(env,"SELECT o.*,u.name customer_name,u.email customer_email FROM orders o JOIN users u ON u.id=o.user_id ORDER BY o.created_at DESC LIMIT 300"); break;
+    case "payments": rows=await all(env,"SELECT p.*,o.order_no,o.total,u.name customer_name,u.email FROM payments p JOIN orders o ON o.id=p.order_id JOIN users u ON u.id=o.user_id ORDER BY p.created_at DESC LIMIT 300"); break;
+    case "products": rows=await all(env,"SELECT p.*,c.name category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.created_at DESC"); break;
+    case "categories": rows=await all(env,"SELECT * FROM categories ORDER BY sort_order"); break;
+    case "stock": rows=await all(env,"SELECT id,name,sku,product_type,stock,status FROM products ORDER BY stock ASC"); break;
+    case "games": rows=await all(env,"SELECT o.id,o.order_no,o.status,o.payment_status,o.created_at,u.name customer_name,oi.name product_name,oi.fields_json,oi.qty FROM orders o JOIN users u ON u.id=o.user_id JOIN order_items oi ON oi.order_id=o.id JOIN products p ON p.id=oi.product_id WHERE p.product_type='game' ORDER BY o.created_at DESC LIMIT 300"); break;
+    case "members": rows=await all(env,"SELECT id,email,name,avatar_url,role,status,phone,points,lifetime_spend,created_at,last_login_at FROM users ORDER BY created_at DESC LIMIT 500"); break;
+    case "agents": rows=await all(env,"SELECT a.*,u.name,u.email,u.phone FROM agents a JOIN users u ON u.id=a.user_id ORDER BY a.created_at DESC"); break;
+    case "commissions": rows=await all(env,"SELECT c.*,a.code,u.name agent_name,o.order_no FROM commissions c JOIN agents a ON a.id=c.agent_id JOIN users u ON u.id=a.user_id JOIN orders o ON o.id=c.order_id ORDER BY c.created_at DESC LIMIT 500"); break;
+    case "withdrawals": rows=await all(env,"SELECT w.*,a.code,u.name agent_name,u.email FROM withdrawals w JOIN agents a ON a.id=w.agent_id JOIN users u ON u.id=a.user_id ORDER BY w.created_at DESC"); break;
+    case "coupons": rows=await all(env,"SELECT * FROM coupons ORDER BY created_at DESC"); break;
+    case "announcements": rows=await all(env,"SELECT * FROM announcements ORDER BY important DESC,priority DESC,updated_at DESC"); break;
+    case "notifications": rows=await all(env,"SELECT * FROM notifications ORDER BY created_at DESC LIMIT 300"); break;
+    case "emails": rows=await all(env,"SELECT * FROM email_logs ORDER BY created_at DESC LIMIT 300"); break;
+    case "reports": {
+      const daily=await all(env,"SELECT date(created_at) day,COUNT(*) orders,SUM(total) sales FROM orders WHERE payment_status='paid' GROUP BY date(created_at) ORDER BY day DESC LIMIT 30");
+      const byProduct=await all(env,"SELECT oi.name,SUM(oi.qty) quantity,SUM(oi.amount) sales FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.payment_status='paid' GROUP BY oi.name ORDER BY sales DESC LIMIT 20");
+      const byCategory=await all(env,"SELECT c.name,SUM(oi.amount) sales FROM order_items oi JOIN orders o ON o.id=oi.order_id JOIN products p ON p.id=oi.product_id LEFT JOIN categories c ON c.id=p.category_id WHERE o.payment_status='paid' GROUP BY c.name ORDER BY sales DESC");
+      return response(req,{daily,byProduct,byCategory});
+    }
+    case "team": rows=await all(env,"SELECT id,name,email,role,status,created_at,last_login_at FROM users WHERE role!='member' ORDER BY created_at DESC"); break;
+    case "settings": {
+      const rs=await all(env,"SELECT key,value_json FROM settings");
+      return response(req,Object.fromEntries(rs.map(x=>[x.key,jsonParse(x.value_json,{})])));
+    }
+    case "audit": rows=await all(env,"SELECT a.*,u.name actor_name FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id ORDER BY a.created_at DESC LIMIT 500"); break;
+    case "pages": rows=await all(env,"SELECT * FROM store_pages ORDER BY title"); break;
+    case "reviews": rows=await all(env,"SELECT r.*,u.name customer_name,p.name product_name FROM reviews r JOIN users u ON u.id=r.user_id JOIN products p ON p.id=r.product_id ORDER BY r.created_at DESC LIMIT 300"); break;
+    case "support": rows=await all(env,"SELECT t.*,u.name customer_name,u.email FROM support_tickets t JOIN users u ON u.id=t.user_id ORDER BY t.created_at DESC LIMIT 300"); break;
+    default: return fail(req,404);
+  }
+  return response(req,rows);
+}
+async function api(req,env,ctx) {
+  const url=new URL(req.url), path=url.pathname.replace(/\/+$/,"")||"/";
+  const method=req.method;
+  if(path==="/api/csrf" && method==="GET") {
+    const token=rand(20), r=response(req,{csrf:token});
+    r.headers.append("Set-Cookie",cookie("orm_csrf",token,{secure:url.protocol==="https:",maxAge:86400}));
+    return r;
+  }
+  const cookies=parseCookies(req.headers.get("Cookie"));
+  if(!["GET","HEAD","OPTIONS"].includes(method)) {
+    const origin=req.headers.get("Origin");
+    if(origin && origin!==url.origin) return fail(req,403);
+    const token=req.headers.get("X-CSRF-Token");
+    if(!token || token!==cookies.orm_csrf) return fail(req,403);
+  }
+  if(path==="/api/home" && method==="GET") return publicHome(req,env);
+  if(path==="/api/products" && method==="GET") {
+    const q=String(url.searchParams.get("q")||"").slice(0,80), cat=url.searchParams.get("category");
+    const rows=await all(env,"SELECT p.*,c.name category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.status='active' AND (?='' OR p.name LIKE '%'||?||'%' OR p.description LIKE '%'||?||'%') AND (? IS NULL OR p.category_id=? OR c.slug=?) ORDER BY p.featured DESC,p.created_at DESC LIMIT 100",q,q,q,cat,cat,cat);
+    return response(req,rows);
+  }
+  if(path==="/api/announcements" && method==="GET") {
+    const rows=await all(env,"SELECT id,title,slug,excerpt,content_html,content_text,attachments_json,important,featured_home,priority,published_at FROM announcements WHERE status='published' AND (published_at IS NULL OR published_at<=CURRENT_TIMESTAMP) ORDER BY important DESC,featured_home DESC,priority DESC,published_at DESC LIMIT 100");
+    return response(req,rows.map(a=>({...a,attachments:jsonParse(a.attachments_json,[])})));
+  }
+  if(path.startsWith("/api/announcements/") && method==="GET") {
+    const key=decodeURIComponent(path.split("/").pop());
+    const a=await one(env,"SELECT * FROM announcements WHERE (id=? OR slug=?) AND status='published'",key,key);
+    if(!a) return fail(req,404);
+    return response(req,{...a,attachments:jsonParse(a.attachments_json,[])});
+  }
+  if(path.startsWith("/api/files/") && method==="GET") {
+    const f=await getFile(env,path.split("/").pop(),await currentUser(req,env),url.searchParams.get("preview")==="1");
+    return f||fail(req,404);
+  }
+  if(path==="/api/me" && method==="GET") {
+    const u=await currentUser(req,env); if(!u) return response(req,{user:null});
+    const {google_sub,password_hash,...safe}=u;
+    return response(req,{user:safe});
+  }
+  if(path==="/api/me" && method==="PATCH") {
+    const u=await requireUser(req,env); if(!u) return fail(req,401);
+    const b=await bodyJson(req), name=String(b.name||"").trim(), phone=String(b.phone||"").trim();
+    if(!name || name.length>80) return fail(req,400);
+    await run(env,"UPDATE users SET name=?,phone=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",name,phone,u.id);
+    return response(req,{success:true});
+  }
+  if(path==="/api/logout" && method==="POST") {
+    const token=cookies.orm_session;
+    if(token) await run(env,"DELETE FROM sessions WHERE token_hash=?",await hash(token));
+    const r=response(req,{success:true});
+    r.headers.append("Set-Cookie",cookie("orm_session","",{httpOnly:true,secure:url.protocol==="https:",maxAge:0}));
+    return r;
+  }
+  const user=await currentUser(req,env);
+  if(path==="/api/orders" && method==="GET") {
+    if(!user) return fail(req,401);
+    const rows=await all(env,"SELECT * FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 200",user.id);
+    return response(req,rows);
+  }
+  if(path==="/api/orders" && method==="POST") {
+    if(!user) return fail(req,401);
+    return createOrder(req,env,user,ctx);
+  }
+  if(path.startsWith("/api/orders/")) {
+    const parts=path.split("/"), oid=parts[3];
+    if(parts[4]==="slip" && method==="POST") {
+      if(!user) return fail(req,401);
+      const order=await one(env,"SELECT * FROM orders WHERE id=? AND user_id=?",oid,user.id);
+      if(!order || !["pending_payment","payment_rejected"].includes(order.status)) return fail(req,400);
+      try {
+        const form=await req.formData(), file=form.get("file"); if(!file) return fail(req,400);
+        const uploaded=await upload(env,file,user);
+        await run(env,"INSERT INTO payments(id,order_id,amount,slip_key,slip_name,status) VALUES(?,?,?,?,?,'pending')",id(),oid,order.total,(await one(env,"SELECT object_key FROM files WHERE id=?",uploaded.id)).object_key,file.name);
+        await run(env,"UPDATE orders SET status='pending_review',payment_status='reviewing',updated_at=CURRENT_TIMESTAMP WHERE id=?",oid);
+        await notify(env,ctx,null,"มีสลิปใหม่รอตรวจสอบ","มีการส่งหลักฐานชำระเงินสำหรับคำสั่งซื้อ "+order.order_no,"/admin/payments","ตรวจสอบสลิป");
+        await audit(env,user,"upload_slip","order",oid,{file:uploaded.name});
+        return response(req,{success:true});
+      } catch { return fail(req,400); }
+    }
+    if(parts.length===4 && method==="GET") {
+      if(!user) return fail(req,401);
+      const order=await orderDetail(env,oid);
+      if(!order || (order.user_id!==user.id && !isStaff(user,env))) return fail(req,404);
+      if(!order.payments) order.payments=[];
+      return response(req,order);
+    }
+  }
+  if(path==="/api/notifications" && method==="GET") {
+    if(!user) return fail(req,401);
+    const rows=await all(env,"SELECT * FROM notifications WHERE user_id=? OR target_role=? ORDER BY created_at DESC LIMIT 100",user.id,isOwner(user,env)?"owner":"");
+    return response(req,rows);
+  }
+  if(path.startsWith("/api/notifications/") && method==="POST") {
+    if(!user) return fail(req,401);
+    await run(env,"UPDATE notifications SET read_at=CURRENT_TIMESTAMP WHERE id=? AND (user_id=? OR target_role=?)",path.split("/").pop(),user.id,isOwner(user,env)?"owner":"");
+    return response(req,{success:true});
+  }
+  if(path==="/api/wishlist" && method==="GET") {
+    if(!user) return fail(req,401);
+    return response(req,await all(env,"SELECT p.* FROM wishlists w JOIN products p ON p.id=w.product_id WHERE w.user_id=?",user.id));
+  }
+  if(path==="/api/wishlist" && method==="POST") {
+    if(!user) return fail(req,401);
+    const b=await bodyJson(req), old=await one(env,"SELECT 1 AS ok FROM wishlists WHERE user_id=? AND product_id=?",user.id,b.product_id);
+    if(old) await run(env,"DELETE FROM wishlists WHERE user_id=? AND product_id=?",user.id,b.product_id);
+    else await run(env,"INSERT INTO wishlists(user_id,product_id) VALUES(?,?)",user.id,b.product_id);
+    return response(req,{saved:!old});
+  }
+  if(path==="/api/agent/apply" && method==="POST") {
+    if(!user) return fail(req,401);
+    const old=await one(env,"SELECT id FROM agents WHERE user_id=?",user.id);
+    if(old) return response(req,{success:true});
+    const b=await bodyJson(req), code="OR"+rand(4).toUpperCase();
+    const aid=id();
+    await run(env,"INSERT INTO agents(id,user_id,code,status,payout_details_json) VALUES(?,?,?,'pending',?)",aid,user.id,code,JSON.stringify(b.payout||{}));
+    await notify(env,ctx,null,"มีใบสมัครตัวแทนใหม่","มีสมาชิกสมัครเป็นตัวแทนจำหน่าย","/admin/agents","ใบสมัครตัวแทนใหม่");
+    return response(req,{success:true});
+  }
+  if(path==="/api/agent" && method==="GET") {
+    if(!user) return fail(req,401);
+    const a=await one(env,"SELECT * FROM agents WHERE user_id=?",user.id); if(!a) return response(req,{agent:null});
+    const totals=await one(env,"SELECT COALESCE(SUM(amount),0) total,COALESCE(SUM(CASE WHEN status='available' THEN amount ELSE 0 END),0) available,COALESCE(SUM(CASE WHEN status='paid' THEN amount ELSE 0 END),0) paid,COUNT(*) sales FROM commissions WHERE agent_id=?",a.id);
+    return response(req,{agent:a,totals,commissions:await all(env,"SELECT c.*,o.order_no FROM commissions c JOIN orders o ON o.id=c.order_id WHERE c.agent_id=? ORDER BY c.created_at DESC LIMIT 100",a.id),withdrawals:await all(env,"SELECT * FROM withdrawals WHERE agent_id=? ORDER BY created_at DESC",a.id)});
+  }
+  if(path==="/api/agent/withdraw" && method==="POST") {
+    if(!user) return fail(req,401);
+    const a=await one(env,"SELECT * FROM agents WHERE user_id=? AND status='approved'",user.id); if(!a) return fail(req,403);
+    const b=await bodyJson(req), amount=Number(b.amount||0), bal=await one(env,"SELECT COALESCE(SUM(amount),0) total FROM commissions WHERE agent_id=? AND status='available'",a.id);
+    const cfg=await one(env,"SELECT value_json FROM settings WHERE key='commission'"), min=Number(jsonParse(cfg?.value_json,{}).min_withdrawal||100);
+    if(amount<min || amount>Number(bal.total)) return fail(req,400);
+    await run(env,"INSERT INTO withdrawals(id,agent_id,amount,payout_details_json) VALUES(?,?,?,?)",id(),a.id,amount,JSON.stringify(b.payout||jsonParse(a.payout_details_json,{})));
+    await run(env,"UPDATE commissions SET status='reserved' WHERE agent_id=? AND status='available'",a.id);
+    await notify(env,ctx,null,"มีคำขอถอนค่าคอมมิชชัน","ตัวแทน "+a.code+" ส่งคำขอถอนเงิน","/admin/withdrawals","คำขอถอนเงินใหม่");
+    return response(req,{success:true});
+  }
+  if(path==="/api/support" && method==="GET") {
+    if(!user) return fail(req,401);
+    return response(req,await all(env,"SELECT * FROM support_tickets WHERE user_id=? ORDER BY created_at DESC",user.id));
+  }
+  if(path==="/api/support" && method==="POST") {
+    if(!user) return fail(req,401);
+    const b=await bodyJson(req), tid=id();
+    await run(env,"INSERT INTO support_tickets(id,user_id,subject,message) VALUES(?,?,?,?)",tid,user.id,String(b.subject||"").slice(0,140),String(b.message||"").slice(0,4000));
+    await run(env,"INSERT INTO support_messages(id,ticket_id,user_id,message) VALUES(?,?,?,?)",id(),tid,user.id,String(b.message||"").slice(0,4000));
+    await notify(env,ctx,null,"มีข้อความติดต่อร้านใหม่","มีลูกค้าส่งคำถามเข้ามา","/admin/support","มีข้อความจากลูกค้า");
+    return response(req,{success:true,id:tid});
+  }
+  if(path.startsWith("/api/admin/")) {
+    if(!isStaff(user,env)) return fail(req,403);
+    const parts=path.slice("/api/admin/".length).split("/");
+    const section=parts.shift();
+    if(method==="GET") return adminGet(req,env,user,section);
+    return adminAction(req,env,user,ctx,section,parts);
+  }
+  return fail(req,404);
+}
+export default {
+  async fetch(req,env,ctx) {
+    try {
+      const url=new URL(req.url);
+      if(url.pathname==="/auth/google") return authStart(req,env);
+      if(url.pathname==="/auth/callback") return authCallback(req,env);
+      if(url.pathname.startsWith("/api/")) {
+        if(req.method==="OPTIONS") return new Response(null,{status:204,headers:{"Access-Control-Allow-Methods":"GET,POST,PATCH,PUT,DELETE,OPTIONS","Access-Control-Allow-Headers":"Content-Type,X-CSRF-Token","Access-Control-Allow-Origin":url.origin}});
+        return await api(req,env,ctx);
+      }
+      if(url.pathname==="/health") return new Response("ok",{headers:{"Content-Type":"text/plain"}});
+      return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-cache","X-Content-Type-Options":"nosniff","Referrer-Policy":"strict-origin-when-cross-origin","X-Frame-Options":"SAMEORIGIN","Permissions-Policy":"camera=(), microphone=(), geolocation=()"}});
+    } catch {
+      if(new URL(req.url).pathname.startsWith("/api/")) return fail(req,500);
+      return new Response("เกิดข้อผิดพลาด ไม่สามารถทำรายการได้",{status:500});
+    }
+  }
+};
