@@ -307,7 +307,7 @@ async function registerStoreServiceWorker(){if(!('serviceWorker' in navigator))r
 async function init(){
  try{await registerStoreServiceWorker();await api('/api/csrf');const me=await api('/api/me');state.user=me.user;const referral=new URLSearchParams(location.search).get('ref');const home=await api('/api/home'+(referral?'?ref='+encodeURIComponent(referral):''));state.home=home;state.products=home.products||[];state.categories=home.categories||[];state.announcements=home.announcements||[];state.pages=await api('/api/pages');const n=state.user?await api('/api/notifications'):[];$('#noticeDot').classList.toggle('hidden',!Array.isArray(n)||!n.some(x=>!x.read_at));}
  catch(e){toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
- saveCart();navRender();render();
+ saveCart();navRender();render();await handleAppDeepLink();
 }
 function render(){
  navRender();
@@ -329,6 +329,30 @@ function render(){
  else if(state.view==='wishlist')renderWishlist(app);
  else app.innerHTML=homePage();
 }
+
+async function handleAppDeepLink(){
+ const path=location.pathname.replace(/\/+$/,'')||'/';
+ if(path==='/')return;
+ if(path==='/shop'){go('shop');return}
+ if(path==='/orders'){go('orders');return}
+ if(path.startsWith('/orders/')){
+  if(!state.user){go('account');return}
+  go('orders');await showOrder(path.split('/').pop());return;
+ }
+ if(path==='/updates'){go('updates');return}
+ if(path==='/notifications'){go('notifications');return}
+ if(path==='/account'){go('account');return}
+ if(path==='/agent'){go('agent');return}
+ if(path==='/support'){go('support');return}
+ if(path==='/admin'){go('admin');return}
+ if(path.startsWith('/admin/')){
+  if(!isStaff()){go('home');return}
+  const section=path.slice('/admin/'.length).split('/')[0];
+  if(adminMenu.some(x=>x[0]===section)){await loadAdmin(section);return}
+  go('admin');
+ }
+}
+
 function homePage(){
  const settings=parse(state.home?.storefront?.value_json,{});
  const featured=state.products.filter(p=>p.featured||p.bestseller).slice(0,4);
