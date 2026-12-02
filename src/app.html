@@ -473,6 +473,18 @@ function renderAccount(app){
 }
 function isStaff(){return state.user&&['owner','admin','finance','game_operator','support','products'].includes(state.user.role)}
 
+function isIOSDevice(){
+ return /iPhone|iPad|iPod/i.test(navigator.userAgent)||(/Macintosh/i.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+}
+function isIOSHomeScreenApp(){
+ return navigator.standalone===true||!!(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)||!!(window.matchMedia&&window.matchMedia('(display-mode: fullscreen)').matches);
+}
+function showIOSPushInstallHelp(){
+ const iosVersion=(navigator.userAgent.match(/OS (\\d+)[_.]/)||[])[1];
+ const oldIOS=!!iosVersion&&Number(iosVersion)<16;
+ const body='<div style="line-height:1.9"><p>บน iPhone/iPad Apple อนุญาตให้เว็บไซต์รับ Web Push เมื่อเพิ่มเว็บไซต์เป็นแอปบนหน้าจอโฮมและเปิดใช้งานจากไอคอนนั้น ไม่ใช่เปิดจากแท็บ Safari ปกติ</p><ol style="padding-left:22px;margin:12px 0"><li>เปิด ORmorstore ด้วย Safari</li><li>แตะปุ่ม <b>แชร์</b> (รูปสี่เหลี่ยมมีลูกศรขึ้น)</li><li>เลือก <b>เพิ่มไปยังหน้าจอโฮม (Add to Home Screen)</b></li><li>'+(oldIOS?'ตรวจสอบว่า iPhone อัปเดตเป็น iOS 16.4 ขึ้นไป':'ใน iOS 26 ให้เปิดตัวเลือก <b>Open as Web App</b> ไว้ หากมีตัวเลือกนี้')+'</li><li>แตะ <b>เพิ่ม (Add)</b> แล้วกลับไปหน้าจอโฮม</li><li>เปิด ORmorstore จากไอคอนที่เพิ่งเพิ่ม จากนั้นเข้า <b>บัญชีของฉัน</b> แล้วกดเปิดการแจ้งเตือน</li></ol><p class="small muted">หลังเปิดจากไอคอนแล้ว เบราว์เซอร์จึงจะแสดงหน้าต่างขออนุญาตการแจ้งเตือน</p></div>';
+ openModal('ตั้งค่าการแจ้งเตือนบน iPhone',body,'<button class="btn btn-primary" onclick="closeModal()">เข้าใจแล้ว</button>');
+}
 function base64UrlToUint8Array(value){
  const raw=String(value||'').replace(/-/g,'+').replace(/_/g,'/');
  const binary=atob(raw+'='.repeat((4-raw.length%4)%4));
@@ -480,8 +492,15 @@ function base64UrlToUint8Array(value){
 }
 async function refreshPushButton(){
  const btn=$('#pushToggle'),status=$('#pushStatusText');if(!btn)return;
+ if(isIOSDevice()&&!isIOSHomeScreenApp()){
+  btn.disabled=false;btn.textContent='วิธีเปิดบน iPhone';
+  if(status)status.textContent='ต้องเพิ่ม ORmorstore ไปยังหน้าจอโฮม แล้วเปิดจากไอคอนก่อน จึงจะเปิด Web Push ได้';
+  return;
+ }
  if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){
-  btn.disabled=true;btn.textContent='อุปกรณ์ไม่รองรับ';if(status)status.textContent='เบราว์เซอร์นี้ไม่รองรับ Web Push';return;
+  btn.disabled=true;btn.textContent='อุปกรณ์ไม่รองรับ';
+  if(status)status.textContent=isIOSDevice()?'Web Push บน iPhone ต้องใช้ iOS/iPadOS 16.4 ขึ้นไป และเปิดจากแอปบนหน้าจอโฮม':'เบราว์เซอร์นี้ยังไม่รองรับ Web Push';
+  return;
  }
  try{
   const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();
@@ -491,16 +510,18 @@ async function refreshPushButton(){
 }
 function showWelcomePushPrompt(){
  if(!state.user)return;
+ const iosInstall=isIOSDevice()&&!isIOSHomeScreenApp();
  const supported='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
  const permission=supported?Notification.permission:'unsupported';
- const note=!supported?'เบราว์เซอร์หรืออุปกรณ์นี้ยังไม่รองรับ Web Push':permission==='denied'?'การแจ้งเตือนถูกปิดไว้ในการตั้งค่าเบราว์เซอร์ คุณสามารถเปิดสิทธิ์ให้เว็บไซต์นี้ได้จากการตั้งค่าเว็บไซต์':'เมื่อกดปุ่มอนุญาต เบราว์เซอร์จะแสดงหน้าต่างขอสิทธิ์การแจ้งเตือน';
+ const note=iosInstall?'บน iPhone ต้องเพิ่ม ORmorstore ไปยังหน้าจอโฮมและเปิดจากไอคอนก่อน จึงจะขอสิทธิ์แจ้งเตือนได้':!supported?'อุปกรณ์หรือเบราว์เซอร์นี้ยังไม่รองรับ Web Push':permission==='denied'?'การแจ้งเตือนถูกปิดไว้ในการตั้งค่าเว็บไซต์ คุณสามารถเปิดสิทธิ์ให้ ORmorstore ได้จากการตั้งค่าเครื่อง':'เมื่อกดอนุญาต เบราว์เซอร์จะแสดงหน้าต่างขอสิทธิ์การแจ้งเตือน';
  const body='<div style="text-align:center;padding:8px 4px 12px"><div class="stat-icon" style="width:58px;height:58px;margin:0 auto 14px">'+ico('bell')+'</div><h3 style="margin:0 0 8px">ไม่พลาดทุกความเคลื่อนไหว</h3><p class="muted small" style="line-height:1.9;margin:0">รับการแจ้งเตือนคำสั่งซื้อ การชำระเงิน การจัดส่ง ประกาศสำคัญ และข่าวสารจาก ORmorstore แม้ไม่ได้เปิดหน้าเว็บไซต์</p><p class="small muted" style="margin:12px 0 0">'+note+'</p></div>';
- const foot='<button class="btn btn-soft" onclick="closeModal()">ไว้ภายหลัง</button>'+(supported&&permission!=='denied'?'<button class="btn btn-primary" onclick="enableWelcomeWebPush()">'+(permission==='granted'?'เปิดรับแจ้งเตือนบนอุปกรณ์นี้':'อนุญาตการแจ้งเตือน')+'</button>':'');
+ const foot='<button class="btn btn-soft" onclick="closeModal()">ไว้ภายหลัง</button>'+(iosInstall?'<button class="btn btn-primary" onclick="closeModal();showIOSPushInstallHelp()">วิธีตั้งค่าบน iPhone</button>':supported&&permission!=='denied'?'<button class="btn btn-primary" onclick="enableWelcomeWebPush()">'+(permission==='granted'?'เปิดรับแจ้งเตือนบนอุปกรณ์นี้':'อนุญาตการแจ้งเตือน')+'</button>':'');
  openModal('เปิดรับการแจ้งเตือนจาก ORmorstore',body,foot);
 }
 async function enableWelcomeWebPush(){
  if(!state.user){closeModal();openLogin();return}
- if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){toast('อุปกรณ์นี้ไม่รองรับ Web Push','error');return}
+ if(isIOSDevice()&&!isIOSHomeScreenApp()){closeModal();showIOSPushInstallHelp();return}
+ if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){toast('อุปกรณ์หรือเบราว์เซอร์นี้ยังไม่รองรับ Web Push','error');return}
  try{
   const permission=Notification.permission==='granted'?'granted':await Notification.requestPermission();
   if(permission!=='granted'){closeModal();toast(permission==='denied'?'การแจ้งเตือนถูกปิดไว้ กรุณาเปิดสิทธิ์เว็บไซต์นี้ในการตั้งค่าเบราว์เซอร์':'ยังไม่ได้อนุญาตการแจ้งเตือน','error');return}
@@ -516,7 +537,8 @@ async function enableWelcomeWebPush(){
 }
 async function toggleWebPush(){
  if(!state.user){openLogin();return}
- if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){toast('อุปกรณ์นี้ไม่รองรับ Web Push','error');return}
+ if(isIOSDevice()&&!isIOSHomeScreenApp()){showIOSPushInstallHelp();return}
+ if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){toast(isIOSDevice()?'Web Push บน iPhone ต้องใช้ iOS/iPadOS 16.4 ขึ้นไป และเปิดจากแอปบนหน้าจอโฮม':'อุปกรณ์หรือเบราว์เซอร์นี้ยังไม่รองรับ Web Push','error');return}
  try{
   const reg=await navigator.serviceWorker.ready,existing=await reg.pushManager.getSubscription();
   if(existing){
