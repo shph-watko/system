@@ -2,6 +2,33 @@ import html from "./app.html";
 import { connect } from "cloudflare:sockets";
 
 const APP_NAME = "ORmorstore";
+
+const SERVICE_WORKER_SOURCE = String.raw\`const APP_ICON="/icon.svg";
+self.addEventListener("install",event=>{self.skipWaiting()});
+self.addEventListener("activate",event=>{event.waitUntil(self.clients.claim())});
+self.addEventListener("push",event=>{
+ let data={title:"ORmorstore",body:"มีการอัปเดตใหม่จากร้าน",url:"/notifications"};
+ try{if(event.data)data={...data,...event.data.json()}}catch{try{data.body=event.data.text()}catch{}}
+ event.waitUntil(self.registration.showNotification(data.title||"ORmorstore",{
+  body:data.body||"มีการอัปเดตใหม่",
+  icon:APP_ICON,
+  badge:APP_ICON,
+  tag:data.tag||"ormorstore-notification",
+  renotify:true,
+  data:{url:data.url||"/notifications"}
+ }));
+});
+self.addEventListener("notificationclick",event=>{
+ event.notification.close();
+ const target=new URL(event.notification.data?.url||"/notifications",self.location.origin).href;
+ event.waitUntil((async()=>{
+  const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});
+  for(const client of windows){if(client.url.startsWith(self.location.origin)){await client.focus();if("navigate" in client)await client.navigate(target);return;}}
+  await self.clients.openWindow(target);
+ })());
+});\`;
+const PWA_ICON = \`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="116" fill="#eaf4f8"/><rect x="92" y="92" width="328" height="328" rx="80" fill="#a9cddd"/><path d="M150 205 256 145l106 60v117L256 382 150 322z" fill="#fffaf0" stroke="#557f99" stroke-width="16" stroke-linejoin="round"/><path d="m150 205 106 62 106-62M256 267v115" fill="none" stroke="#557f99" stroke-width="16" stroke-linejoin="round"/><path d="m211 177 45-26 46 26" fill="none" stroke="#8eafc0" stroke-width="12" stroke-linecap="round"/></svg>\`;
+
 const DAY = 86400000;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -151,16 +178,122 @@ function sendMailLater(env,ctx,to,subject,message,orderNo,userId) {
     try { await run(env,"INSERT INTO email_logs(id,to_email,subject,status,error) VALUES(?,?,?,?,?)",id(),to,mailSubject,status,status==="failed"?"ส่งอีเมลไม่สำเร็จ":""); } catch {}
   })());
 }
-async function notify(env,ctx,userId,title,message,link,subject) {
-  if(userId) await run(env,"INSERT INTO notifications(id,user_id,title,message,link) VALUES(?,?,?,?,?)",id(),userId,title,message,link||"");
-  else await run(env,"INSERT INTO notifications(id,target_role,title,message,link) VALUES(?,?,?,?,?)",id(),"owner",title,message,link||"");
-  if(userId) {
-    const u=await one(env,"SELECT email FROM users WHERE id=?",userId);
-    if(u?.email) sendMailLater(env,ctx,u.email,subject||title,message,"",userId);
-  } else {
-    const owners=await all(env,"SELECT email FROM users WHERE role='owner' AND status='active'");
-    for(const o of owners) sendMailLater(env,ctx,o.email,subject||title,message,"",null);
+async 
+function bytesToB64Url(bytes) {
+  let binary="";
+  for(let i=0;i<bytes.length;i+=8192) binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+8192,bytes.length)));
+  return btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+function b64UrlToBytes(value) {
+  const raw=String(value||"").replace(/-/g,"+").replace(/_/g,"/");
+  const binary=atob(raw+"=".repeat((4-raw.length%4)%4));
+  return Uint8Array.from(binary,c=>c.charCodeAt(0));
+}
+function joinBytes(...parts) {
+  const size=parts.reduce((n,p)=>n+p.length,0), out=new Uint8Array(size);
+  let offset=0; for(const p of parts){out.set(p,offset);offset+=p.length;} return out;
+}
+async function hkdfBits(ikm,salt,info,length) {
+  const key=await crypto.subtle.importKey("raw",ikm,"HKDF",false,["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({name:"HKDF",hash:"SHA-256",salt,info},key,length*8));
+}
+async function vapidJwt(env,endpoint) {
+  if(!env.VAPID_KEY || !env.VAPID_PUBLIC_KEY) throw new Error("push_not_configured");
+  const head=bytesToB64Url(enc.encode(JSON.stringify({typ:"JWT",alg:"ES256"})));
+  const claims=bytesToB64Url(enc.encode(JSON.stringify({
+    aud:new URL(endpoint).origin,
+    exp:Math.floor(Date.now()/1000)+12*60*60,
+    sub:env.VAPID_SUBJECT||"https://system.hr-phonixcenter.workers.dev"
+  })));
+  const input=head+"."+claims;
+  const signature=new Uint8Array(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},env.VAPID_KEY,enc.encode(input)));
+  return input+"."+bytesToB64Url(signature);
+}
+async function encryptWebPush(subscription,payload) {
+  const clientPublic=b64UrlToBytes(subscription.p256dh), authSecret=b64UrlToBytes(subscription.auth);
+  if(clientPublic.length!==65 || authSecret.length!==16) throw new Error("invalid_push_keys");
+  const uaKey=await crypto.subtle.importKey("raw",clientPublic,{name:"ECDH",namedCurve:"P-256"},false,[]);
+  const serverPair=await crypto.subtle.generateKey({name:"ECDH",namedCurve:"P-256"},true,["deriveBits"]);
+  const serverPublic=new Uint8Array(await crypto.subtle.exportKey("raw",serverPair.publicKey));
+  const shared=new Uint8Array(await crypto.subtle.deriveBits({name:"ECDH",public:uaKey},serverPair.privateKey,256));
+  const keyInfo=joinBytes(enc.encode("WebPush: info\0"),clientPublic,serverPublic);
+  const ikm=await hkdfBits(shared,authSecret,keyInfo,32);
+  const salt=crypto.getRandomValues(new Uint8Array(16));
+  const cek=await hkdfBits(ikm,salt,enc.encode("Content-Encoding: aes128gcm\0"),16);
+  const nonce=await hkdfBits(ikm,salt,enc.encode("Content-Encoding: nonce\0"),12);
+  const aes=await crypto.subtle.importKey("raw",cek,{name:"AES-GCM"},false,["encrypt"]);
+  const message=joinBytes(enc.encode(JSON.stringify(payload)),new Uint8Array([2]));
+  const cipher=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv:nonce,tagLength:128},aes,message));
+  const header=new Uint8Array(21+serverPublic.length);
+  header.set(salt,0);
+  header.set(new Uint8Array([0,0,16,0]),16); // record size = 4096
+  header[20]=serverPublic.length;
+  header.set(serverPublic,21);
+  return joinBytes(header,cipher);
+}
+async function sendPushRow(env,row,payload) {
+  try {
+    const jwt=await vapidJwt(env,row.endpoint);
+    const body=await encryptWebPush({p256dh:row.p256dh,auth:row.auth},payload);
+    const res=await fetch(row.endpoint,{
+      method:"POST",
+      headers:{
+        "Authorization":"vapid t="+jwt+", k="+env.VAPID_PUBLIC_KEY,
+        "Content-Encoding":"aes128gcm",
+        "Content-Type":"application/octet-stream",
+        "TTL":"86400",
+        "Urgency":"high"
+      },
+      body
+    });
+    if(res.status===404 || res.status===410) {
+      await run(env,"DELETE FROM push_subscriptions WHERE id=?",row.id);
+      return false;
+    }
+    return res.status>=200 && res.status<300;
+  } catch { return false; }
+}
+async function pushRows(env,rows,payload) {
+  for(let i=0;i<rows.length;i+=15) {
+    await Promise.all(rows.slice(i,i+15).map(row=>sendPushRow(env,row,payload)));
   }
+}
+function pushPayload(title,message,link,tag) {
+  return {title:String(title||"ORmorstore").slice(0,100),body:String(message||"").slice(0,300),url:String(link||"/notifications"),tag:String(tag||"ormorstore-"+Date.now()).slice(0,100)};
+}
+function pushToUser(env,userId,payload) {
+  return all(env,"SELECT id,endpoint,p256dh,auth FROM push_subscriptions WHERE user_id=?",userId).then(rows=>pushRows(env,rows,payload));
+}
+function pushToAll(env,payload) {
+  return all(env,"SELECT s.id,s.endpoint,s.p256dh,s.auth FROM push_subscriptions s JOIN users u ON u.id=s.user_id WHERE u.status='active'").then(rows=>pushRows(env,rows,payload));
+}
+function pushToOwners(env,payload) {
+  return all(env,"SELECT s.id,s.endpoint,s.p256dh,s.auth FROM push_subscriptions s JOIN users u ON u.id=s.user_id WHERE u.status='active' AND u.role IN ('owner','admin')").then(rows=>pushRows(env,rows,payload));
+}
+function pushToAgents(env,payload) {
+  return all(env,"SELECT s.id,s.endpoint,s.p256dh,s.auth FROM push_subscriptions s JOIN users u ON u.id=s.user_id JOIN agents a ON a.user_id=u.id WHERE u.status='active' AND a.status='approved'").then(rows=>pushRows(env,rows,payload));
+}
+function pushToRole(env,role,payload) {
+  return all(env,"SELECT s.id,s.endpoint,s.p256dh,s.auth FROM push_subscriptions s JOIN users u ON u.id=s.user_id WHERE u.status='active' AND u.role=?",role).then(rows=>pushRows(env,rows,payload));
+}
+async function broadcastNotification(env,ctx,title,message,link) {
+  await run(env,"INSERT INTO notifications(id,target_role,title,message,link) VALUES(?,?,?,?,?)",id(),"all",title,message,link||"/notifications");
+  ctx.waitUntil(pushToAll(env,pushPayload(title,message,link)).catch(()=>{}));
+}
+
+function notify(env,ctx,userId,title,message,link,subject) {
+  if(userId) {
+    ctx.waitUntil(pushToUser(env,userId,pushPayload(title,message,link)).catch(()=>{}));
+    return run(env,"INSERT INTO notifications(id,user_id,title,message,link) VALUES(?,?,?,?,?)",id(),userId,title,message,link||"").then(async()=>{
+      const u=await one(env,"SELECT email FROM users WHERE id=?",userId);
+      if(u?.email) sendMailLater(env,ctx,u.email,subject||title,message,"",userId);
+    });
+  }
+  ctx.waitUntil(pushToOwners(env,pushPayload(title,message,link)).catch(()=>{}));
+  return run(env,"INSERT INTO notifications(id,target_role,title,message,link) VALUES(?,?,?,?,?)",id(),"owner",title,message,link||"").then(async()=>{
+    const owners=await all(env,"SELECT email FROM users WHERE role IN ('owner','admin') AND status='active'");
+    for(const o of owners) sendMailLater(env,ctx,o.email,subject||title,message,"",null);
+  });
 }
 async function authStart(req,env) {
   if(!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return new Response("เกิดข้อผิดพลาด ไม่สามารถทำรายการได้",{status:503});
@@ -411,7 +544,7 @@ async function adminAction(req,env,user,ctx,section,rest) {
   if(section==="announcements") {
     if(req.method==="GET" && rest.length===0) return response(req,await all(env,"SELECT * FROM announcements ORDER BY important DESC,featured_home DESC,priority DESC,updated_at DESC"));
     if(req.method==="POST" || req.method==="PUT") {
-      const b=await bodyJson(req), aid=rest[0]||id(), exists=await one(env,"SELECT id FROM announcements WHERE id=?",aid);
+      const b=await bodyJson(req), aid=rest[0]||id(), exists=await one(env,"SELECT id,status FROM announcements WHERE id=?",aid);
       const title=String(b.title||"").trim(); if(!title) return fail(req,400);
       const slug=String(b.slug||slugify(title)).slice(0,160);
       const content=sanitizeHtml(b.content_html||"");
@@ -421,6 +554,7 @@ async function adminAction(req,env,user,ctx,section,rest) {
       if(exists) await run(env,"UPDATE announcements SET title=?,slug=?,excerpt=?,content_html=?,content_text=?,editor_json=?,attachments_json=?,featured_home=?,important=?,priority=?,status=?,published_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",...fields,aid);
       else await run(env,"INSERT INTO announcements(id,title,slug,excerpt,content_html,content_text,editor_json,attachments_json,featured_home,important,priority,status,published_at,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",aid,...fields,user.id);
       await audit(env,user,exists?"update":"create","announcement",aid,{title,status});
+      if(status==="published" && (!exists || exists.status!=="published")) ctx.waitUntil(broadcastNotification(env,ctx,"ประกาศใหม่จาก ORmorstore",String(b.excerpt||title).slice(0,300),"/updates").catch(()=>{}));
       return response(req,{success:true,id:aid});
     }
     if(req.method==="DELETE" && rest[0]) { await run(env,"DELETE FROM announcements WHERE id=?",rest[0]); await audit(env,user,"delete","announcement",rest[0],{}); return response(req,{success:true}); }
@@ -521,12 +655,19 @@ async function adminAction(req,env,user,ctx,section,rest) {
       await run(env,"INSERT INTO notifications(id,user_id,title,message,link) VALUES(?,?,?,?,?)",id(),b.user_id,title,message,String(b.link||""));
       const targetUser=await one(env,"SELECT email FROM users WHERE id=?",b.user_id);
       if(targetUser?.email && b.send_email!==false) sendMailLater(env,ctx,targetUser.email,title,message,"",b.user_id);
+      if(b.send_push!==false) ctx.waitUntil(pushToUser(env,b.user_id,pushPayload(title,message,b.link)).catch(()=>{}));
     } else {
       await run(env,"INSERT INTO notifications(id,target_role,title,message,link) VALUES(?,?,?,?,?)",id(),target,title,message,String(b.link||""));
       const recipients=target==="all"?await all(env,"SELECT email FROM users WHERE status='active'"):target==="agent"?await all(env,"SELECT u.email FROM users u JOIN agents a ON a.user_id=u.id WHERE a.status='approved'"):await all(env,"SELECT email FROM users WHERE role=? AND status='active'",target);
       if(b.send_email!==false) for(const recipient of recipients) sendMailLater(env,ctx,recipient.email,title,message,"",null);
+      if(b.send_push!==false) {
+        const payload=pushPayload(title,message,b.link);
+        if(target==="all") ctx.waitUntil(pushToAll(env,payload).catch(()=>{}));
+        else if(target==="agent") ctx.waitUntil(pushToAgents(env,payload).catch(()=>{}));
+        else ctx.waitUntil(pushToRole(env,target,payload).catch(()=>{}));
+      }
     }
-    await audit(env,user,"create","notification",null,{title,target});
+    await audit(env,user,"create","notification",null,{title,target,send_push:b.send_push!==false});
     return response(req,{success:true});
   }
   if(section==="settings" && req.method==="POST") {
@@ -594,6 +735,7 @@ async function adminGet(req,env,user,section) {
 async function api(req,env,ctx) {
   const url=new URL(req.url), path=url.pathname.replace(/\/+$/,"")||"/";
   const method=req.method;
+  if(path==="/api/push/public-key" && method==="GET") return response(req,{publicKey:env.VAPID_PUBLIC_KEY||""});
   if(path==="/api/csrf" && method==="GET") {
     const token=rand(20), r=response(req,{csrf:token});
     r.headers.append("Set-Cookie",cookie("orm_csrf",token,{secure:url.protocol==="https:",maxAge:86400}));
@@ -676,6 +818,24 @@ async function api(req,env,ctx) {
     return r;
   }
   const user=await currentUser(req,env);
+  if(path==="/api/push/status" && method==="GET") {
+    if(!user) return fail(req,401);
+    const count=await one(env,"SELECT COUNT(*) AS count FROM push_subscriptions WHERE user_id=?",user.id);
+    return response(req,{supported:!!env.VAPID_PUBLIC_KEY,count:Number(count?.count||0)});
+  }
+  if(path==="/api/push/subscribe" && method==="POST") {
+    if(!user) return fail(req,401);
+    const b=await bodyJson(req), endpoint=String(b.endpoint||""), p256dh=String(b.keys?.p256dh||""), auth=String(b.keys?.auth||"");
+    if(!endpoint.startsWith("https://") || endpoint.length>2048 || !p256dh || !auth) return fail(req,400);
+    await run(env,"INSERT INTO push_subscriptions(id,user_id,endpoint,p256dh,auth,expiration_time,user_agent) VALUES(?,?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,p256dh=excluded.p256dh,auth=excluded.auth,expiration_time=excluded.expiration_time,user_agent=excluded.user_agent,updated_at=CURRENT_TIMESTAMP",id(),user.id,endpoint,p256dh,auth,b.expirationTime?new Date(b.expirationTime).toISOString():null,String(req.headers.get("User-Agent")||"").slice(0,300));
+    return response(req,{success:true});
+  }
+  if(path==="/api/push/subscribe" && method==="DELETE") {
+    if(!user) return fail(req,401);
+    const b=await bodyJson(req);
+    await run(env,"DELETE FROM push_subscriptions WHERE user_id=? AND endpoint=?",user.id,String(b.endpoint||""));
+    return response(req,{success:true});
+  }
   if(path==="/api/orders" && method==="GET") {
     if(!user) return fail(req,401);
     await run(env,"UPDATE orders SET status='expired',payment_status='expired',updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND expires_at IS NOT NULL AND julianday(expires_at)<julianday('now') AND payment_status IN ('unpaid','reviewing') AND status IN ('pending_payment','pending_review','payment_rejected')",user.id);
@@ -818,6 +978,9 @@ export default {
   async fetch(req,env,ctx) {
     try {
       const url=new URL(req.url);
+      if(url.pathname==="/sw.js") return new Response(SERVICE_WORKER_SOURCE,{headers:{"Content-Type":"application/javascript; charset=utf-8","Cache-Control":"no-cache","Service-Worker-Allowed":"/","X-Content-Type-Options":"nosniff"}});
+      if(url.pathname==="/manifest.webmanifest") return new Response(JSON.stringify({id:"/",name:"ORmorstore",short_name:"ORmorstore",description:"ORmorstore Digital Goods Store",start_url:"/?source=pwa",scope:"/",display:"standalone",orientation:"portrait-primary",background_color:"#fffaf0",theme_color:"#edf6fa",categories:["shopping"],icons:[{src:"/icon.svg",sizes:"any",type:"image/svg+xml",purpose:"any maskable"}]}),{headers:{"Content-Type":"application/manifest+json; charset=utf-8","Cache-Control":"public, max-age=3600"}});
+      if(url.pathname==="/icon.svg") return new Response(PWA_ICON,{headers:{"Content-Type":"image/svg+xml","Cache-Control":"public, max-age=86400"}});
       if(url.pathname==="/auth/google") return authStart(req,env);
       if(url.pathname==="/auth/callback") return authCallback(req,env,ctx);
       if(url.pathname.startsWith("/api/")) {
