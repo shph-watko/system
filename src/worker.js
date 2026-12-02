@@ -887,7 +887,8 @@ async function api(req,env,ctx) {
   }
   if(path.startsWith("/api/notifications/") && method==="POST") {
     if(!user) return fail(req,401);
-    await run(env,"UPDATE notifications SET read_at=CURRENT_TIMESTAMP WHERE id=? AND (user_id=? OR target_role=?)",path.split("/").pop(),user.id,isOwner(user,env)?"owner":"");
+    const a=await one(env,"SELECT id FROM agents WHERE user_id=? AND status='approved'",user.id);
+    await run(env,"UPDATE notifications SET read_at=CURRENT_TIMESTAMP WHERE id=? AND (user_id=? OR target_role='all' OR target_role=? OR (?=1 AND target_role='agent'))",path.split("/").pop(),user.id,isOwner(user,env)?"owner":(user.role||"member"),a?1:0);
     return response(req,{success:true});
   }
   if(path==="/api/wishlist" && method==="GET") {
