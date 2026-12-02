@@ -7,6 +7,7 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "db:init": "wrangler d1 execute ormorstore-db --remote --file=./migrations/0001_init.sql",
-    "db:options": "wrangler d1 execute ormorstore-db --remote --file=./migrations/0002_order_item_options.sql"
+    "db:options": "wrangler d1 execute ormorstore-db --remote --file=./migrations/0002_order_item_options.sql",
+    "db:expiry": "wrangler d1 execute ormorstore-db --remote --file=./migrations/0003_order_payment_expiry.sql"
   }
 }
