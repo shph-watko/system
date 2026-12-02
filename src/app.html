@@ -489,13 +489,13 @@ async function toggleWebPush(){
  if(!state.user){openLogin();return}
  if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){toast('อุปกรณ์นี้ไม่รองรับ Web Push','error');return}
  try{
+  const permission=Notification.permission==='granted'?'granted':await Notification.requestPermission();
+  if(permission!=='granted'){toast('กรุณาอนุญาตการแจ้งเตือนจากการตั้งค่าเบราว์เซอร์','error');return}
   const reg=await navigator.serviceWorker.ready,existing=await reg.pushManager.getSubscription();
   if(existing){
    await api('/api/push/subscribe',{method:'DELETE',body:{endpoint:existing.endpoint}});
    await existing.unsubscribe();toast('ปิดการแจ้งเตือนบนอุปกรณ์นี้แล้ว');refreshPushButton();return;
   }
-  const permission=Notification.permission==='granted'?'granted':await Notification.requestPermission();
-  if(permission!=='granted'){toast('กรุณาอนุญาตการแจ้งเตือนจากการตั้งค่าเบราว์เซอร์','error');return}
   const key=await api('/api/push/public-key');if(!key.publicKey){toast('ระบบแจ้งเตือนยังไม่พร้อมใช้งาน','error');return}
   const subscription=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:base64UrlToUint8Array(key.publicKey)});
   await api('/api/push/subscribe',{method:'POST',body:subscription.toJSON()});
