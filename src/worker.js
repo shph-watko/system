@@ -446,10 +446,40 @@ async function createOrder(req,env,user,ctx) {
       unit=Number(selectedOption.price); optionName=selectedOption.label;
     }
     if(p.stock>0 && p.stock<qty) return fail(req,400);
-    const amount=unit*qty; subtotal+=amount;
+
+    // Validate configurable option groups against the product settings stored in D1.
+    const groups=jsonParse(p.option_groups_json,[]);
+    const submitted=item.optionGroups && typeof item.optionGroups==="object" && !Array.isArray(item.optionGroups)?item.optionGroups:{};
+    const knownGroups=new Set(); let optionExtra=0; const selectedLabels=[];
+    for(const group of groups) {
+      if(!group || !group.id) continue;
+      const gid=String(group.id); knownGroups.add(gid);
+      const choices=Array.isArray(group.options)?group.options:[];
+      if(!choices.length) continue;
+      const choiceId=String(submitted[gid]||"");
+      if(!choiceId) { if(group.required!==false) return fail(req,400); continue; }
+      const choice=choices.find(x=>String(x.id)===choiceId);
+      if(!choice) return fail(req,400);
+      const delta=Number(choice.price_delta??0);
+      if(!Number.isFinite(delta) || Math.abs(delta)>10000000) return fail(req,400);
+      optionExtra+=delta;
+      selectedLabels.push(String(group.title||"ตัวเลือกสินค้า")+": "+String(choice.label||""));
+    }
+    if(Object.keys(submitted).some(gid=>!knownGroups.has(String(gid)))) return fail(req,400);
+    unit=Math.round((unit+optionExtra)*100)/100;
+    if(!Number.isFinite(unit) || unit<0) return fail(req,400);
+    optionName=[optionName,...selectedLabels].filter(Boolean).join(" · ");
+
     const fields=jsonParse(p.requires_fields_json,[]);
-    const entered=item.fields||{};
-    if(fields.some(f=>f.required && !String(entered[f.key]||"").trim())) return fail(req,400);
+    const entered=item.fields && typeof item.fields==="object" && !Array.isArray(item.fields)?item.fields:{};
+    for(const field of fields) {
+      if(!field || !field.key) continue;
+      const value=String(entered[field.key]??"").trim();
+      if(field.required && !value) return fail(req,400);
+      if(value && field.type==="email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return fail(req,400);
+      if(value && ["select","radio"].includes(field.type) && Array.isArray(field.options) && field.options.length && !field.options.includes(value)) return fail(req,400);
+    }
+    const amount=unit*qty; subtotal+=amount;
     resolved.push({p,qty,unit,amount,optionName,entered,optionId:selectedOption?.id||null});
   }
   let coupon=null, discount=0;
@@ -571,7 +601,7 @@ async function adminAction(req,env,user,ctx,section,rest) {
     const table={products:"products",categories:"categories",coupons:"coupons",pages:"store_pages"}[section];
     const restId=rest[0], verb=req.method, b=verb==="DELETE"?{}:await bodyJson(req);
     const columns={
-      products:["name","sku","slug","category_id","description","images_json","product_type","price","sale_price","cost","stock","requires_fields_json","delivery_method","duration","terms","status","featured","bestseller","commission_rate"],
+      products:["name","sku","slug","category_id","description","images_json","product_type","price","sale_price","cost","stock","requires_fields_json","option_groups_json","delivery_method","duration","terms","status","featured","bestseller","commission_rate"],
       categories:["name","slug","description","sort_order","is_active"],
       coupons:["code","discount_type","discount_value","min_total","max_uses","starts_at","ends_at","category_id","product_id","agent_id","is_active"],
       pages:["slug","title","content_html"]
@@ -584,7 +614,7 @@ async function adminAction(req,env,user,ctx,section,rest) {
         if(c.endsWith("_json") && typeof v!=="string") v=JSON.stringify(v||[]);
         if(c==="content_html") v=sanitizeHtml(v||"");
         if(["featured","bestseller","is_active"].includes(c)) v=v?1:0;
-        if(v===undefined) v=(c==="status"?"active":c==="is_active"?1:c==="featured"||c==="bestseller"?0:c==="images_json"||c==="delivery_files_json"||c==="requires_fields_json"?"[]":c==="description"||c==="terms"||c==="content_html"?"":null);
+        if(v===undefined) v=(c==="status"?"active":c==="is_active"?1:c==="featured"||c==="bestseller"?0:c==="images_json"||c==="delivery_files_json"||c==="requires_fields_json"||c==="option_groups_json"?"[]":c==="description"||c==="terms"||c==="content_html"?"":null);
         return v;
       });
       if(existing) await run(env,"UPDATE "+table+" SET "+columns.map(c=>c+"=?").join(",")+(["products","pages"].includes(section)?",updated_at=CURRENT_TIMESTAMP":"")+" WHERE id=?",...values,eid);
