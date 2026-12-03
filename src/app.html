@@ -126,6 +126,12 @@ main{min-height:calc(100vh - 180px);padding:30px 0 40px}
 .field input,.field textarea,.field select,.filter-input{width:100%;border:1px solid #dce7ec;background:#fffefa;border-radius:12px;padding:11px 12px;color:var(--ink);min-height:43px}
 .field textarea{min-height:90px;resize:vertical;line-height:1.65}
 .field small{font-size:11px;color:var(--muted)}
+
+.product-choice-editor-row{display:grid;grid-template-columns:minmax(180px,1.2fr) minmax(145px,1fr) minmax(145px,1fr) 70px;gap:10px;align-items:end;margin:8px 0}
+.product-choice-editor-row .field{min-width:0}
+.product-choice-editor-row .choice-remove{display:flex;justify-content:flex-end}
+@media(max-width:850px){.product-choice-editor-row{grid-template-columns:repeat(2,minmax(0,1fr))}.product-choice-editor-row .choice-remove{grid-column:2}}
+@media(max-width:620px){.product-choice-editor-row{grid-template-columns:1fr}.product-choice-editor-row .choice-remove{grid-column:1;justify-content:flex-start}}
 .field input[type=file]{padding:8px}
 
 /* Keep native choice controls compact; text-input styles must not stretch radios/checkboxes. */
@@ -414,19 +420,19 @@ function productQuestionHtml(f){
  const hidden=condition?' style="display:none" data-condition-key="'+esc(productFieldKey({key:condition.key}))+'" data-condition-value="'+esc(condition.value)+'"':'';
  return '<div class="field" id="productFieldWrap_'+key+'"'+hidden+'><label>'+label+mark+'</label>'+input+'</div>';
 }
-function productOptionGroupHtml(g){
+function productOptionGroupHtml(g,p){
  const choices=Array.isArray(g.options)?g.options:[];
  if(!choices.length)return '';
  const gid=String(g.id||'').replace(/[^a-zA-Z0-9_-]/g,'_');
  return '<div class="field" style="margin-top:18px"><label>'+esc(g.title||'ตัวเลือกสินค้า')+(g.required?' *':'')+'</label><div class="form-grid" style="gap:9px">'+choices.map(o=>{
-  const delta=Number(o.price_delta||0),suffix=delta>0?'เพิ่ม '+money(delta):delta<0?'ลด '+money(Math.abs(delta)):'ราคาเดิม';
+  const delta=Number(p?.is_agent_price?(o.agent_price_delta??o.price_delta??0):(o.price_delta||0)),suffix=delta>0?'เพิ่ม '+money(delta):delta<0?'ลด '+money(Math.abs(delta)):'ราคาเดิม';
   return '<label class="order-item" style="display:flex;align-items:center;gap:9px;padding:13px;cursor:pointer"><input type="radio" name="pg_'+gid+'" value="'+esc(o.id)+'" onchange="updateProductSelectionPrice()" '+(g.required?'required':'')+'><span style="flex:1"><b>'+esc(o.label)+'</b><small class="muted" style="display:block">'+suffix+'</small></span></label>';
  }).join('')+'</div></div>';
 }
 function productPage(){
  const p=state.activeProduct;if(!p)return shopPage();
  const fields=parse(p.requires_fields_json,[]),groups=parse(p.option_groups_json,[]);
- const groupHtml=groups.map(productOptionGroupHtml).join('');
+ const groupHtml=groups.map(g=>productOptionGroupHtml(g,p)).join('');
  return '<div class="page-head"><button class="link-btn" onclick="go(\'shop\')">'+ico('back')+' กลับไปเลือกสินค้า</button><span class="pill">'+esc(p.category_name||p.product_type)+'</span></div><div class="grid-2 product-detail-layout"><div class="panel"><div class="product-img" style="height:320px;border-radius:16px">'+(parse(p.images_json,[])[0]?'<img src="'+esc(parse(p.images_json,[])[0].url||parse(p.images_json,[])[0])+'">':ico(p.product_type==='game'?'game':p.product_type==='font'?'font':'apps'))+'</div></div><div class="panel"><h1 style="font-size:25px;margin:2px 0 10px">'+esc(p.name)+'</h1><div class="muted" style="line-height:1.8;font-size:13px">'+esc(p.description||'รายละเอียดสินค้า')+'</div><div class="divider"></div><div class="price product-detail-price" style="font-size:27px">'+money(p.sale_price??p.price)+'</div>'+(p.duration?'<div class="small muted">ระยะเวลา: '+esc(p.duration)+'</div>':'')+(groupHtml?'<div style="margin-top:8px">'+groupHtml+'</div>':'')+(state.productOptions.length?'<div class="field" style="margin-top:18px"><label>เลือกแพ็กเกจ</label><select id="pOption" onchange="updateOptionPrice()">'+state.productOptions.map(o=>'<option value="'+o.id+'" data-price="'+o.price+'">'+esc(o.label)+' · '+money(o.price)+'</option>').join('')+'</select></div>':'')+(fields.length?'<div class="divider"></div><h3>ข้อมูลสำหรับดำเนินการ</h3>'+fields.map(productQuestionHtml).join(''):'')+'<div class="field" style="margin-top:18px"><label>จำนวน</label><input id="pQty" type="number" min="1" max="50" value="1"></div><div class="row"><button class="btn btn-primary" onclick="addProductToCart()">'+ico('cart')+' เพิ่มลงตะกร้า</button><button class="btn btn-soft" onclick="toggleWishlist(\''+p.id+'\')">'+ico('star')+'</button></div><div class="divider"></div><div class="small muted">'+esc(p.terms||'กรุณาตรวจสอบรายละเอียดและข้อมูลก่อนยืนยันคำสั่งซื้อ')+'</div></div></div>';
 }
 
@@ -460,7 +466,7 @@ function selectedProductGroups(validate=true){
   if(!picked){if(g.required&&validate){toast('กรุณาเลือก'+(g.title||'ตัวเลือกสินค้า'),'error');return null}continue}
   const option=choices.find(x=>String(x.id)===String(picked.value));
   if(!option){toast('ไม่พบตัวเลือกสินค้า กรุณาเลือกใหม่','error');return null}
-  selected.push({groupId:g.id,choiceId:option.id,groupLabel:g.title||'ตัวเลือกสินค้า',label:option.label,priceDelta:Number(option.price_delta||0)});
+  selected.push({groupId:g.id,choiceId:option.id,groupLabel:g.title||'ตัวเลือกสินค้า',label:option.label,priceDelta:Number(option.price_delta||0),agentPriceDelta:Number(option.agent_price_delta??option.price_delta??0)});
  }
  return selected;
 }
@@ -501,7 +507,7 @@ function selectedProductFormValues(){
 }
 function currentProductUnitPrice(p,selectedGroups,legacyOption){
  let total=legacyOption?Number(legacyOption.price):(Number(p.sale_price??p.price)||0);
- (selectedGroups||[]).forEach(x=>total+=Number(x.priceDelta||0));
+ (selectedGroups||[]).forEach(x=>total+=Number(p.is_agent_price?(x.agentPriceDelta??x.priceDelta??0):(x.priceDelta||0)));
  return Math.max(0,Math.round(total*100)/100);
 }
 function updateProductSelectionPrice(){
@@ -866,7 +872,7 @@ function productEditorDefaults(type){
 function initProductEditor(product){
  const r=product||{},type=r.product_type||'app';
  state.productEditorFields=parse(r.requires_fields_json,[]).map((f,i)=>({key:String(f.key||('question_'+i)).replace(/[^a-zA-Z0-9_-]/g,'_'),label:f.label||'',type:f.type||'text',placeholder:f.placeholder||'',required:!!f.required,required_if:f.required_if||null,options:Array.isArray(f.options)?f.options.map(String):[]}));
- state.productEditorGroups=parse(r.option_groups_json,[]).map((g,i)=>({id:String(g.id||productEditorId()),title:g.title||g.label||('กลุ่มตัวเลือก '+(i+1)),required:g.required!==false,options:Array.isArray(g.options)?g.options.map(o=>({id:String(o.id||productEditorId()),label:o.label||'',price_delta:Number(o.price_delta??o.price??0)})):[]}));
+ state.productEditorGroups=parse(r.option_groups_json,[]).map((g,i)=>({id:String(g.id||productEditorId()),title:g.title||g.label||('กลุ่มตัวเลือก '+(i+1)),required:g.required!==false,options:Array.isArray(g.options)?g.options.map(o=>({id:String(o.id||productEditorId()),label:o.label||'',price_delta:Number(o.price_delta??o.price??0),agent_price_delta:Number(o.agent_price_delta??o.price_delta??o.price??0)})):[]}));
  if(!state.productEditorFields.length)state.productEditorFields=productEditorDefaults(type);
  if(type==='game'&&!state.productEditorGroups.length)state.productEditorGroups=[{id:productEditorId(),title:'เลือกแพ็กเกจเติมเกม',required:true,options:[]}];
 }
@@ -880,8 +886,8 @@ function renderProductOptionGroups(){
  const root=$('#productOptionGroupsEditor');if(!root)return;
  const groups=state.productEditorGroups||[];
  root.innerHTML=groups.length?groups.map((g,i)=>{
-  const options=(g.options||[]).map((o,j)=>'<div class="form-grid" style="align-items:end;margin:8px 0"><div class="field"><label>ชื่อ/รายละเอียดตัวเลือก</label><input value="'+esc(o.label)+'" placeholder="เช่น 7 วัน, 30 วัน, 172 เพชร" oninput="updateProductChoice('+i+','+j+',\'label\',this.value)"></div><div class="field"><label>ราคาเพิ่ม/ลดจากราคาหลัก (บาท)</label><input type="number" step="0.01" value="'+Number(o.price_delta||0)+'" oninput="updateProductChoice('+i+','+j+',\'price_delta\',this.value)"></div><div class="field" style="max-width:90px"><button class="btn btn-danger btn-sm" type="button" onclick="removeProductChoice('+i+','+j+')">ลบ</button></div></div>').join('');
-  return '<div class="panel" style="margin:10px 0;padding:14px"><div class="row-between" style="align-items:center;gap:8px"><b>กลุ่มตัวเลือก '+(i+1)+'</b><button class="btn btn-danger btn-sm" type="button" onclick="removeProductGroup('+i+')">ลบกลุ่ม</button></div><div class="field"><label>ชื่อกลุ่มตัวเลือก</label><input value="'+esc(g.title)+'" placeholder="เช่น จำนวนวัน, ประกันสินค้า, เลือกแพ็กเกจ" oninput="updateProductGroup('+i+',\'title\',this.value)"></div><label class="small"><input type="checkbox" '+(g.required?'checked':'')+' onchange="updateProductGroup('+i+',\'required\',this.checked)"> บังคับให้ลูกค้าเลือก</label><div style="margin-top:12px"><b class="small">ตัวเลือกในกลุ่มนี้</b>'+(options||'<div class="small muted" style="padding:10px 0">ยังไม่มีตัวเลือก กดปุ่มด้านล่างเพื่อเพิ่มตัวเลือกแรก</div>')+'</div><button class="btn btn-soft btn-sm" type="button" style="margin-top:8px" onclick="addProductChoice('+i+')">＋ เพิ่มตัวเลือก</button><div class="small muted" style="margin-top:8px">ราคาสุดท้าย = ราคาหลักของสินค้า + ราคาเพิ่ม/ลดของตัวเลือกที่ลูกค้าเลือก</div></div>';
+  const options=(g.options||[]).map((o,j)=>'<div class="product-choice-editor-row"><div class="field"><label>ชื่อ/รายละเอียดตัวเลือก</label><input value="'+esc(o.label)+'" placeholder="เช่น 7 วัน, 30 วัน, 172 เพชร" oninput="updateProductChoice('+i+','+j+',\'label\',this.value)"></div><div class="field"><label>ราคาเพิ่ม/ลด ลูกค้าทั่วไป (บาท)</label><input type="number" step="0.01" value="'+Number(o.price_delta||0)+'" oninput="updateProductChoice('+i+','+j+',\'price_delta\',this.value)"></div><div class="field"><label>ราคาเพิ่ม/ลด ตัวแทน (บาท)</label><input type="number" step="0.01" value="'+Number(o.agent_price_delta??o.price_delta??0)+'" oninput="updateProductChoice('+i+','+j+',\'agent_price_delta\',this.value)"></div><div class="field choice-remove"><button class="btn btn-danger btn-sm" type="button" onclick="removeProductChoice('+i+','+j+')">ลบ</button></div></div>').join('');
+  return '<div class="panel" style="margin:10px 0;padding:14px"><div class="row-between" style="align-items:center;gap:8px"><b>กลุ่มตัวเลือก '+(i+1)+'</b><button class="btn btn-danger btn-sm" type="button" onclick="removeProductGroup('+i+')">ลบกลุ่ม</button></div><div class="field"><label>ชื่อกลุ่มตัวเลือก</label><input value="'+esc(g.title)+'" placeholder="เช่น จำนวนวัน, ประกันสินค้า, เลือกแพ็กเกจ" oninput="updateProductGroup('+i+',\'title\',this.value)"></div><label class="small"><input type="checkbox" '+(g.required?'checked':'')+' onchange="updateProductGroup('+i+',\'required\',this.checked)"> บังคับให้ลูกค้าเลือก</label><div style="margin-top:12px"><b class="small">ตัวเลือกในกลุ่มนี้</b>'+(options||'<div class="small muted" style="padding:10px 0">ยังไม่มีตัวเลือก กดปุ่มด้านล่างเพื่อเพิ่มตัวเลือกแรก</div>')+'</div><button class="btn btn-soft btn-sm" type="button" style="margin-top:8px" onclick="addProductChoice('+i+')">＋ เพิ่มตัวเลือก</button><div class="small muted" style="margin-top:8px">ราคาลูกค้าทั่วไป = ราคาขายหลัก + ราคาเพิ่ม/ลดของตัวเลือก · ราคาตัวแทน = ราคาตัวแทนหลัก + ราคาเพิ่ม/ลดสำหรับตัวแทน</div></div>';
  }).join(''):'<div class="empty">ยังไม่มีกลุ่มตัวเลือก เช่น จำนวนวัน ประกัน หรือแพ็กเกจเติมเกม</div>';
 }
 function addProductGroup(){
@@ -891,9 +897,9 @@ function addProductGroup(){
 }
 function removeProductGroup(i){state.productEditorGroups.splice(i,1);renderProductOptionGroups()}
 function updateProductGroup(i,key,value){if(!state.productEditorGroups[i])return;state.productEditorGroups[i][key]=value}
-function addProductChoice(i){const g=state.productEditorGroups[i];if(!g)return;g.options.push({id:productEditorId(),label:'',price_delta:0});renderProductOptionGroups()}
+function addProductChoice(i){const g=state.productEditorGroups[i];if(!g)return;g.options.push({id:productEditorId(),label:'',price_delta:0,agent_price_delta:0});renderProductOptionGroups()}
 function removeProductChoice(i,j){state.productEditorGroups[i].options.splice(j,1);renderProductOptionGroups()}
-function updateProductChoice(i,j,key,value){const o=state.productEditorGroups[i]?.options?.[j];if(!o)return;o[key]=key==='price_delta'?Number(value||0):value}
+function updateProductChoice(i,j,key,value){const o=state.productEditorGroups[i]?.options?.[j];if(!o)return;o[key]=key==='price_delta'||key==='agent_price_delta'?Number(value||0):value}
 function renderProductQuestions(){
  const root=$('#productQuestionsEditor');if(!root)return;
  const rows=state.productEditorFields||[];
@@ -955,7 +961,7 @@ async function saveItem(section,id){
   if(!Number.isFinite(productPrice)||productPrice<0) throw new Error('กรุณากรอกราคาหลักเป็นตัวเลขตั้งแต่ 0 บาทขึ้นไป');
   if(salePrice!==null&&(!Number.isFinite(salePrice)||salePrice<0)) throw new Error('ราคาพิเศษต้องเป็นตัวเลขตั้งแต่ 0 บาทขึ้นไป');
   if(agentPrice!==null&&(!Number.isFinite(agentPrice)||agentPrice<0)) throw new Error('ราคาตัวแทนต้องเป็นตัวเลขตั้งแต่ 0 บาทขึ้นไป');
-  const imgFiles=Array.from($('#f_imageFiles')?.files||[]);const imageRows=$('#f_images').value.split('\n').filter(Boolean).map(url=>({url}));for(const f of imgFiles){const fd=new FormData();fd.append('file',f);const up=await api('/api/admin/files',{method:'POST',body:fd});imageRows.push(up.file)}const deliveryRows=[];$('#productDeliveryFiles')?.querySelectorAll('[data-file]').forEach(el=>{try{deliveryRows.push(JSON.parse(el.dataset.file))}catch{}});for(const f of Array.from($('#f_deliveryFiles')?.files||[])){const fd=new FormData();fd.append('file',f);const up=await api('/api/admin/files',{method:'POST',body:fd});deliveryRows.push(up.file)}b={name:productName,sku:$('#f_sku').value.trim()||null,slug:slugFrom(productName),category_id:categoryId,product_type:$('#f_product_type').value,price:productPrice,sale_price:salePrice,agent_price:agentPrice,cost:Number($('#f_cost').value||0),stock:Number($('#f_stock').value||0),images_json:imageRows,delivery_files_json:deliveryRows,duration:$('#f_duration').value,status:$('#f_status').value,commission_rate:Number($('#f_commission_rate').value||0),description:$('#f_description').value,terms:$('#f_terms').value,requires_fields_json:(state.productEditorFields||[]).filter(f=>String(f.label||'').trim()).map(f=>({key:f.key||productEditorId(),label:String(f.label).trim(),type:f.type||'text',placeholder:f.placeholder||'',required:!!f.required,required_if:f.required_if||null,options:Array.isArray(f.options)?f.options:[]})),option_groups_json:(state.productEditorGroups||[]).map(g=>({id:g.id||productEditorId(),title:String(g.title||'').trim(),required:g.required!==false,options:(g.options||[]).filter(o=>String(o.label||'').trim()).map(o=>({id:o.id||productEditorId(),label:String(o.label).trim(),price_delta:Number(o.price_delta||0)}))})).filter(g=>g.title),featured:$('#f_featured').checked,bestseller:$('#f_bestseller').checked};
+  const imgFiles=Array.from($('#f_imageFiles')?.files||[]);const imageRows=$('#f_images').value.split('\n').filter(Boolean).map(url=>({url}));for(const f of imgFiles){const fd=new FormData();fd.append('file',f);const up=await api('/api/admin/files',{method:'POST',body:fd});imageRows.push(up.file)}const deliveryRows=[];$('#productDeliveryFiles')?.querySelectorAll('[data-file]').forEach(el=>{try{deliveryRows.push(JSON.parse(el.dataset.file))}catch{}});for(const f of Array.from($('#f_deliveryFiles')?.files||[])){const fd=new FormData();fd.append('file',f);const up=await api('/api/admin/files',{method:'POST',body:fd});deliveryRows.push(up.file)}b={name:productName,sku:$('#f_sku').value.trim()||null,slug:slugFrom(productName),category_id:categoryId,product_type:$('#f_product_type').value,price:productPrice,sale_price:salePrice,agent_price:agentPrice,cost:Number($('#f_cost').value||0),stock:Number($('#f_stock').value||0),images_json:imageRows,delivery_files_json:deliveryRows,duration:$('#f_duration').value,status:$('#f_status').value,commission_rate:Number($('#f_commission_rate').value||0),description:$('#f_description').value,terms:$('#f_terms').value,requires_fields_json:(state.productEditorFields||[]).filter(f=>String(f.label||'').trim()).map(f=>({key:f.key||productEditorId(),label:String(f.label).trim(),type:f.type||'text',placeholder:f.placeholder||'',required:!!f.required,required_if:f.required_if||null,options:Array.isArray(f.options)?f.options:[]})),option_groups_json:(state.productEditorGroups||[]).map(g=>({id:g.id||productEditorId(),title:String(g.title||'').trim(),required:g.required!==false,options:(g.options||[]).filter(o=>String(o.label||'').trim()).map(o=>({id:o.id||productEditorId(),label:String(o.label).trim(),price_delta:Number(o.price_delta||0),agent_price_delta:Number(o.agent_price_delta??o.price_delta??0)}))})).filter(g=>g.title),featured:$('#f_featured').checked,bestseller:$('#f_bestseller').checked};
  }else if(section==='categories')b={name:$('#f_name').value,slug:$('#f_slug').value||slugFrom($('#f_name').value),description:$('#f_description').value,sort_order:Number($('#f_sort_order').value||0),is_active:1};
  else if(section==='coupons')b={code:$('#f_code').value.toUpperCase(),discount_type:$('#f_discount_type').value,discount_value:Number($('#f_discount_value').value||0),min_total:Number($('#f_min_total').value||0),max_uses:Number($('#f_max_uses').value||0)||null,starts_at:$('#f_starts_at').value?new Date($('#f_starts_at').value).toISOString():null,ends_at:$('#f_ends_at').value?new Date($('#f_ends_at').value).toISOString():null,category_id:$('#f_category_id').value||null,product_id:$('#f_product_id').value||null,agent_id:$('#f_agent_id').value||null,is_active:Number($('#f_is_active').value)};
  else if(section==='pages')b={title:$('#f_title').value,slug:$('#f_slug').value||slugFrom($('#f_title').value),content_html:$('#f_content_html').value};
