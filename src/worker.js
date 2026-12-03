@@ -563,8 +563,10 @@ async function createOrder(req,env,user,ctx) {
   discount=Math.min(subtotal,discount+tierDiscount);
   const cookieRef=parseCookies(req.headers.get("Cookie")).orm_ref;
   const submittedRef=String(b.referral_code||"").trim().toUpperCase().slice(0,40);
-  const ref=cookieRef||submittedRef;
+  // The code explicitly carried from the current referral link takes precedence over an older cookie.
+  const ref=submittedRef||cookieRef;
   const refAgent=ref?await one(env,"SELECT id,user_id FROM agents WHERE code=? AND status='approved'",ref):null;
+  if(submittedRef && !refAgent) return response(req,{error:"รหัสผู้แนะนำไม่ถูกต้อง หรือบัญชีตัวแทนยังไม่ได้รับอนุมัติ",code:"INVALID_REFERRAL_CODE"},400);
   const agent=refAgent&&refAgent.user_id!==user.id?refAgent:null;
   if(coupon?.agent_id && coupon.agent_id!==agent?.id) return fail(req,400);
   const oid=id(), orderNo="OR"+new Date().toISOString().slice(2,10).replace(/-/g,"")+rand(3).toUpperCase();
