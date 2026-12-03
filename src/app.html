@@ -315,12 +315,34 @@ function openModal(title,body,foot,large){$('#modalTitle').textContent=title;$('
 function closeModal(){$('#modalWrap').classList.remove('open');$('#modalBox').classList.remove('large')}
 function saveCart(){localStorage.setItem('orm_cart',JSON.stringify(state.cart));$('#cartDot').classList.toggle('hidden',!state.cart.length)}
 function statusBadge(v){
- const good=['completed','paid','approved','game_success','email_success','delivered','published','active'];
- const bad=['cancelled','rejected','refunded','payment_rejected','inactive'];
- const warn=['pending','pending_payment','pending_review','reviewing','working','processing','waiting_info','reserved','draft'];
- return '<span class="status '+(good.includes(v)?'good':bad.includes(v)?'bad':warn.includes(v)?'warn':'')+'">'+esc(statusText(v))+'</span>';
+ const value=String(v??'');
+ const good=['completed','complete','success','paid','approved','verified','game_success','email_success','delivered','published','active','available','sent','resolved','enabled'];
+ const bad=['cancelled','canceled','rejected','refunded','payment_rejected','inactive','hidden','disabled','failed','error','expired','suspended','blocked','void'];
+ const warn=['pending','pending_payment','pending_review','reviewing','working','processing','waiting','waiting_info','reserved','draft','unpaid','queued','in_progress','on_hold','hold','unverified','open'];
+ return '<span class="status '+(good.includes(value)?'good':bad.includes(value)?'bad':warn.includes(value)?'warn':'')+'">'+esc(statusText(value))+'</span>';
 }
-function statusText(v){return ({pending_payment:'รอชำระเงิน',pending_review:'รอตรวจสอบสลิป',reviewing:'กำลังตรวจสอบ',paid:'ชำระเงินแล้ว',processing:'รอดำเนินการ',working:'กำลังดำเนินการ',waiting_info:'รอข้อมูลเพิ่มเติม',game_success:'เติมเกมสำเร็จ',email_success:'ดึงอีเมลสำเร็จ',delivered:'ส่งมอบแล้ว',completed:'สำเร็จ',cancelled:'ยกเลิก',payment_rejected:'สลิปไม่ผ่าน',rejected:'ปฏิเสธ',refunded:'คืนเงินแล้ว',expired:'หมดเวลาชำระเงิน',pending:'รอตรวจสอบ',approved:'อนุมัติ',available:'พร้อมถอน',reserved:'จองถอนเงิน',paid:'ชำระแล้ว',draft:'ฉบับร่าง',published:'เผยแพร่',active:'เปิดใช้งาน',inactive:'ปิดใช้งาน',open:'เปิด',closed:'ปิด'}[v]||v||'-')}
+function statusText(v){
+ const value=String(v??'');
+ const labels={
+  unpaid:'ยังไม่ชำระเงิน',paid:'ชำระแล้ว',
+  pending_payment:'รอชำระเงิน',pending_review:'รอตรวจสอบหลักฐานการชำระเงิน',
+  reviewing:'กำลังตรวจสอบ',payment_rejected:'หลักฐานการชำระเงินไม่ผ่าน',
+  processing:'กำลังดำเนินการ',working:'กำลังดำเนินการ',waiting:'รอเริ่มดำเนินการ',
+  waiting_info:'รอข้อมูลเพิ่มเติม',in_progress:'กำลังดำเนินการ',queued:'รอส่ง',
+  game_success:'เติมเกมสำเร็จ',email_success:'ส่งข้อมูลอีเมลสำเร็จ',
+  delivered:'ส่งมอบแล้ว',completed:'สำเร็จ',complete:'เสร็จสิ้น',success:'สำเร็จ',
+  cancelled:'ยกเลิกแล้ว',canceled:'ยกเลิกแล้ว',rejected:'ไม่อนุมัติ',
+  refunded:'คืนเงินแล้ว',expired:'หมดเวลา',failed:'ไม่สำเร็จ',error:'เกิดข้อผิดพลาด',
+  pending:'รอดำเนินการ',approved:'อนุมัติแล้ว',verified:'ตรวจสอบแล้ว',
+  unverified:'ยังไม่ตรวจสอบ',available:'พร้อมถอน',reserved:'กันยอดไว้ถอน',
+  draft:'ฉบับร่าง',published:'เผยแพร่แล้ว',active:'เปิดใช้งาน',
+  inactive:'ปิดใช้งาน',hidden:'ซ่อน',disabled:'ปิดใช้งาน',enabled:'เปิดใช้งาน',
+  open:'เปิดอยู่',closed:'ปิดแล้ว',sent:'ส่งแล้ว',resolved:'แก้ไขแล้ว',
+  on_hold:'พักดำเนินการ',hold:'พักดำเนินการ',skipped:'ข้ามรายการ',
+  suspended:'ระงับบัญชี',blocked:'ถูกระงับ',void:'ยกเลิกรายการแล้ว'
+ };
+ return Object.prototype.hasOwnProperty.call(labels,value)?labels[value]:(value?'สถานะอื่น':'-');
+}
 function navRender(){
  const publicItems=[['home','home','หน้าแรก'],['shop','grid','สินค้า'],['orders','orders','คำสั่งซื้อ'],['updates','megaphone','ประกาศ'],['account','user','บัญชี']];
  const staff=state.user&&['owner','admin','finance','game_operator','support','products'].includes(state.user.role);
@@ -779,7 +801,8 @@ function renderAdminSection(app){
 function displayVal(k,v){
  if(v===null||v===undefined||v==='')return '-';
  if(['price','sale_price','total','amount','subtotal','discount','cost','lifetime_spend','commission_rate'].includes(k))return ['commission_rate'].includes(k)?v+'%':money(v);
- if(k==='status'||k==='payment_status')return statusBadge(v);
+ if(k==='status'||k==='payment_status'||k==='fulfillment_status')return statusBadge(v);
+ if(k==='is_active')return statusBadge(Number(v)===1?'active':'inactive');
  if(k.endsWith('_json'))return '<span class="small muted">'+esc(JSON.stringify(parse(v,v)).slice(0,95))+'</span>';
  if(k==='created_at'||k==='updated_at'||k==='published_at')return '<span class="small">'+esc(new Date(v).toLocaleString('th-TH'))+'</span>';
  if(k==='slip_key'&&v)return '<a target="_blank" href="/api/files/'+esc(v)+'?preview=1">ดูสลิป</a>';
