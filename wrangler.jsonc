@@ -26,11 +26,6 @@
       "bucket_name": "ormorstore-assets"
     }
   ],
-  "send_email": [
-    {
-      "name": "EMAIL"
-    }
-  ],
   "rules": [
     {
       "type": "Text",
