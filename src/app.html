@@ -127,6 +127,17 @@ main{min-height:calc(100vh - 180px);padding:30px 0 40px}
 .field textarea{min-height:90px;resize:vertical;line-height:1.65}
 .field small{font-size:11px;color:var(--muted)}
 .field input[type=file]{padding:8px}
+
+/* Keep native choice controls compact; text-input styles must not stretch radios/checkboxes. */
+.field input[type="radio"],.field input[type="checkbox"]{
+ appearance:auto;-webkit-appearance:auto;width:18px;min-width:18px;max-width:18px;
+ height:18px;min-height:18px;padding:0;margin:0;border:0;background:transparent;
+ box-shadow:none;flex:0 0 18px;accent-color:var(--accent2)
+}
+.field .order-item{width:100%;min-width:0;box-sizing:border-box;overflow-wrap:anywhere}
+.field .order-item>span{flex:1 1 0%;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.field .order-item b{display:block;font-size:14px;line-height:1.5;white-space:normal}
+.field .order-item small{font-size:12px;line-height:1.5;white-space:normal}
 .row{display:flex;align-items:center;gap:10px}
 .row-between{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .stack{display:grid;gap:12px}
@@ -194,6 +205,15 @@ tr:last-child td{border-bottom:0}
 .qr-box{width:190px;height:190px;background:white;border:1px solid var(--line);border-radius:16px;margin:12px auto;padding:8px;display:grid;place-items:center}
 .qr-box img{max-width:100%;max-height:100%}
 .preview-bar{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:1100px){
+ .product-detail-layout{grid-template-columns:minmax(0,1fr)}
+ .product-detail-layout>.panel:first-child .product-img{height:240px!important}
+ .product-detail-layout>.panel{min-width:0}
+ .product-detail-layout .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .product-detail-layout .field label{font-size:14px}
+ .product-detail-layout .field input:not([type="radio"]):not([type="checkbox"]),
+ .product-detail-layout .field textarea,.product-detail-layout .field select{font-size:16px}
+}
 @media(max-width:850px){.products-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.admin-menu{grid-template-columns:repeat(3,minmax(0,1fr))}.hero{padding:32px}.hero-art{transform:scale(.86)}}
 @media(max-width:620px){
  body{padding-bottom:90px}.shell{padding:0 14px}.toprow{height:62px;gap:9px}.brand{min-width:0}.brand-name{font-size:14px}.brand-sub{font-size:8px}.brand-mark{width:35px;height:35px;border-radius:12px}.searchbar{max-width:none}.searchbar input{height:38px;font-size:12px}.searchbar svg{top:10px}.user-chip{display:none}.top-actions{gap:5px}.icon-btn{width:37px;height:37px}
@@ -407,7 +427,7 @@ function productPage(){
  const p=state.activeProduct;if(!p)return shopPage();
  const fields=parse(p.requires_fields_json,[]),groups=parse(p.option_groups_json,[]);
  const groupHtml=groups.map(productOptionGroupHtml).join('');
- return '<div class="page-head"><button class="link-btn" onclick="go(\'shop\')">'+ico('back')+' กลับไปเลือกสินค้า</button><span class="pill">'+esc(p.category_name||p.product_type)+'</span></div><div class="grid-2"><div class="panel"><div class="product-img" style="height:320px;border-radius:16px">'+(parse(p.images_json,[])[0]?'<img src="'+esc(parse(p.images_json,[])[0].url||parse(p.images_json,[])[0])+'">':ico(p.product_type==='game'?'game':p.product_type==='font'?'font':'apps'))+'</div></div><div class="panel"><h1 style="font-size:25px;margin:2px 0 10px">'+esc(p.name)+'</h1><div class="muted" style="line-height:1.8;font-size:13px">'+esc(p.description||'รายละเอียดสินค้า')+'</div><div class="divider"></div><div class="price product-detail-price" style="font-size:27px">'+money(p.sale_price??p.price)+'</div>'+(p.duration?'<div class="small muted">ระยะเวลา: '+esc(p.duration)+'</div>':'')+(groupHtml?'<div style="margin-top:8px">'+groupHtml+'</div>':'')+(state.productOptions.length?'<div class="field" style="margin-top:18px"><label>เลือกแพ็กเกจ</label><select id="pOption" onchange="updateOptionPrice()">'+state.productOptions.map(o=>'<option value="'+o.id+'" data-price="'+o.price+'">'+esc(o.label)+' · '+money(o.price)+'</option>').join('')+'</select></div>':'')+(fields.length?'<div class="divider"></div><h3>ข้อมูลสำหรับดำเนินการ</h3>'+fields.map(productQuestionHtml).join(''):'')+'<div class="field" style="margin-top:18px"><label>จำนวน</label><input id="pQty" type="number" min="1" max="50" value="1"></div><div class="row"><button class="btn btn-primary" onclick="addProductToCart()">'+ico('cart')+' เพิ่มลงตะกร้า</button><button class="btn btn-soft" onclick="toggleWishlist(\''+p.id+'\')">'+ico('star')+'</button></div><div class="divider"></div><div class="small muted">'+esc(p.terms||'กรุณาตรวจสอบรายละเอียดและข้อมูลก่อนยืนยันคำสั่งซื้อ')+'</div></div></div>';
+ return '<div class="page-head"><button class="link-btn" onclick="go(\'shop\')">'+ico('back')+' กลับไปเลือกสินค้า</button><span class="pill">'+esc(p.category_name||p.product_type)+'</span></div><div class="grid-2 product-detail-layout"><div class="panel"><div class="product-img" style="height:320px;border-radius:16px">'+(parse(p.images_json,[])[0]?'<img src="'+esc(parse(p.images_json,[])[0].url||parse(p.images_json,[])[0])+'">':ico(p.product_type==='game'?'game':p.product_type==='font'?'font':'apps'))+'</div></div><div class="panel"><h1 style="font-size:25px;margin:2px 0 10px">'+esc(p.name)+'</h1><div class="muted" style="line-height:1.8;font-size:13px">'+esc(p.description||'รายละเอียดสินค้า')+'</div><div class="divider"></div><div class="price product-detail-price" style="font-size:27px">'+money(p.sale_price??p.price)+'</div>'+(p.duration?'<div class="small muted">ระยะเวลา: '+esc(p.duration)+'</div>':'')+(groupHtml?'<div style="margin-top:8px">'+groupHtml+'</div>':'')+(state.productOptions.length?'<div class="field" style="margin-top:18px"><label>เลือกแพ็กเกจ</label><select id="pOption" onchange="updateOptionPrice()">'+state.productOptions.map(o=>'<option value="'+o.id+'" data-price="'+o.price+'">'+esc(o.label)+' · '+money(o.price)+'</option>').join('')+'</select></div>':'')+(fields.length?'<div class="divider"></div><h3>ข้อมูลสำหรับดำเนินการ</h3>'+fields.map(productQuestionHtml).join(''):'')+'<div class="field" style="margin-top:18px"><label>จำนวน</label><input id="pQty" type="number" min="1" max="50" value="1"></div><div class="row"><button class="btn btn-primary" onclick="addProductToCart()">'+ico('cart')+' เพิ่มลงตะกร้า</button><button class="btn btn-soft" onclick="toggleWishlist(\''+p.id+'\')">'+ico('star')+'</button></div><div class="divider"></div><div class="small muted">'+esc(p.terms||'กรุณาตรวจสอบรายละเอียดและข้อมูลก่อนยืนยันคำสั่งซื้อ')+'</div></div></div>';
 }
 
 function productReviewsSection(){
