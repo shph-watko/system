@@ -181,25 +181,18 @@ function stripHtmlForEmail(value) {
   return String(value||"").replace(/<\/p>/gi,"\n").replace(/<br\s*\/?>/gi,"\n").replace(/<[^>]+>/g," ").replace(/&nbsp;/g," ").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/\s{3,}/g,"\n\n").trim();
 }
 async function deliverEmail(env,to,subject,html) {
-  const errors=[];
-  if(env.EMAIL) {
-    try {
-      await env.EMAIL.send({
-        from:{email:"notifications@notify.mywebapp.website",name:APP_NAME},
-        to,subject,html,text:stripHtmlForEmail(html),
-        replyTo:env.GMAIL_USER||undefined
-      });
-      return {status:"sent",provider:"cloudflare_email",error:""};
-    } catch(error) {
-      errors.push("Cloudflare Email: "+String(error?.code||"")+" "+String(error?.message||error).slice(0,180));
-    }
+  if(!env.GMAIL_USER || !env.GMAIL_APP_PASSWORD) {
+    return {status:"not_configured",provider:"gmail_smtp",error:"ยังไม่ได้ตั้งค่า Gmail และรหัสแอป"};
   }
-  if(env.GMAIL_USER&&env.GMAIL_APP_PASSWORD) {
-    try { return {status:await smtpSend(env,to,subject,html),provider:"gmail_smtp",error:""}; }
-    catch(error) { errors.push(String(error?.message||error).slice(0,260)); }
+  try {
+    return {status:await smtpSend(env,to,subject,html),provider:"gmail_smtp",error:""};
+  } catch(error) {
+    return {
+      status:"failed",
+      provider:"gmail_smtp",
+      error:String(error?.message||error).slice(0,500)||"ไม่สามารถส่งอีเมลผ่าน Gmail ได้"
+    };
   }
-  if(!env.EMAIL&&!env.GMAIL_USER&&!env.GMAIL_APP_PASSWORD) return {status:"not_configured",provider:"none",error:"ยังไม่ได้ตั้งค่าผู้ส่งอีเมล"};
-  return {status:"failed",provider:"none",error:errors.join(" | ").slice(0,500)||"ไม่สามารถส่งอีเมลได้"};
 }
 function sendMailLater(env,ctx,to,subject,message,orderNo,userId) {
   if(!to) return;
