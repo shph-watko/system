@@ -312,6 +312,41 @@ async function broadcastNotification(env,ctx,title,message,link) {
   ctx.waitUntil(pushToAll(env,pushPayload(title,message,link)).catch(()=>{}));
 }
 
+function discordWebhookUrl(env){
+  const raw=String(env.DISCORD_WEBHOOK_URL||'').trim();
+  if(!raw) return null;
+  let url; try{url=new URL(raw)}catch{return null}
+  if(url.protocol!=='https:' || !['discord.com','discordapp.com'].includes(url.hostname) || !/^\/api\/webhooks\/\d+\/[^/]+$/.test(url.pathname)) return null;
+  url.searchParams.set('wait','true');
+  return url;
+}
+async function sendDiscordWebhook(env,payload){
+  const url=discordWebhookUrl(env);
+  if(!url) throw new Error(env.DISCORD_WEBHOOK_URL?'รูปแบบ Discord Webhook URL ไม่ถูกต้อง':'ยังไม่ได้ตั้งค่า Discord Webhook');
+  const response=await fetch(url.toString(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,allowed_mentions:{parse:[]}})});
+  const body=await response.text();
+  if(!response.ok) throw new Error('Discord ตอบกลับ HTTP '+response.status+': '+body.slice(0,250));
+  return {success:true,status:response.status};
+}
+function notifyDiscordNewOrder(env,ctx,order){
+  if(!env.DISCORD_WEBHOOK_URL) return;
+  const itemLines=(order.items||[]).slice(0,12).map(item=>'• '+String(item.p?.name||'สินค้า').slice(0,90)+(item.optionName?' · '+String(item.optionName).slice(0,100):'')+' × '+Number(item.qty||1)+' = ฿'+Number(item.amount||0).toFixed(2));
+  const itemText=itemLines.join('\n')||'ไม่มีรายละเอียดสินค้า';
+  const embed={
+    title:'🛒 มีคำสั่งซื้อสินค้าใหม่',
+    description:'เลขคำสั่งซื้อ **'+String(order.orderNo||'-')+'**',
+    color:0x5B879E,
+    fields:[
+      {name:'ลูกค้า',value:String(order.user?.name||'สมาชิก').slice(0,150)+'\n'+String(order.user?.email||'').slice(0,180),inline:true},
+      {name:'ยอดรวม',value:'฿'+Number(order.total||0).toFixed(2),inline:true},
+      {name:'การชำระเงิน',value:order.paymentMethod==='credits'?'ชำระด้วยเครดิตแล้ว':'รอชำระผ่านพร้อมเพย์',inline:true},
+      {name:'รายการสินค้า',value:(itemText+(order.items?.length>12?'\nและสินค้าอื่น ๆ อีก '+(order.items.length-12)+' รายการ':'' )).slice(0,1024),inline:false}
+    ],
+    footer:{text:'ORmorstore · แจ้งเตือนคำสั่งซื้อ'},
+    timestamp:new Date().toISOString()
+  };
+  ctx.waitUntil(sendDiscordWebhook(env,{username:'ORmorstore',content:'มีคำสั่งซื้อสินค้าใหม่ · '+String(order.orderNo||''),embeds:[embed]}).catch(error=>console.error('Discord order notification failed',String(error?.message||error).slice(0,300))));
+}
 function notify(env,ctx,userId,title,message,link,subject) {
   const job=(async()=>{
     if(userId) {
@@ -588,6 +623,7 @@ async function createOrder(req,env,user,ctx) {
     if(!Number(batch?.[0]?.meta?.changes||0)) return response(req,{error:"เครดิตคงเหลือไม่เพียงพอ กรุณาเติมเครดิตแล้วลองอีกครั้ง",code:"INSUFFICIENT_CREDITS"},400);
     const remaining=await one(env,"SELECT COALESCE(SUM(amount),0) balance FROM credit_transactions WHERE user_id=?",user.id);
     await audit(env,user,"create","order",oid,{order_no:orderNo,total,payment_method:"credits"});
+    notifyDiscordNewOrder(env,ctx,{orderNo,total,user,paymentMethod:"credits",items:resolved});
     notify(env,ctx,user.id,"ชำระคำสั่งซื้อด้วยเครดิตแล้ว","หักเครดิต "+total.toFixed(2)+" บาท สำหรับคำสั่งซื้อ "+orderNo+" · เครดิตคงเหลือ "+Number(remaining?.balance||0).toFixed(2)+" บาท","/credits","ชำระคำสั่งซื้อด้วยเครดิต");
     notify(env,ctx,null,"มีคำสั่งซื้อใหม่","เลขคำสั่งซื้อ "+orderNo+" · สมาชิก "+user.name+" ("+user.email+") · ชำระด้วยเครดิต "+total.toFixed(2)+" บาท","/admin/orders","คำสั่งซื้อใหม่");
     return response(req,{order:{id:oid,order_no:orderNo,total,status:"processing",expires_at:null},payment:{method:"credits"},credit_balance:Number(remaining?.balance||0)});
@@ -603,12 +639,24 @@ async function createOrder(req,env,user,ctx) {
   const promptpayId=String(env.PROMPTPAY_ID || pay.promptpay_id || "").replace(/\D/g,"");
   const payload=promptpayPayload(promptpayId,total,orderNo);
   await audit(env,user,"create","order",oid,{order_no:orderNo,total});
+  notifyDiscordNewOrder(env,ctx,{orderNo,total,user,paymentMethod:"promptpay",items:resolved});
   notify(env,ctx,null,"มีคำสั่งซื้อใหม่","เลขคำสั่งซื้อ "+orderNo+" · สมาชิก "+user.name+" ("+user.email+") · ยอดชำระ "+total.toFixed(2)+" บาท รอตรวจสอบการชำระเงิน","/admin/orders","คำสั่งซื้อใหม่");
   notify(env,ctx,user.id,"ยืนยันคำสั่งซื้อ "+orderNo,"ระบบได้รับคำสั่งซื้อของคุณแล้ว กรุณาชำระเงินและส่งหลักฐานในหน้ารายละเอียดคำสั่งซื้อ","/orders/"+oid,"ยืนยันคำสั่งซื้อ "+orderNo);
   return response(req,{order:{id:oid,order_no:orderNo,total,status:"pending_payment",expires_at:expiresAt},payment:{promptpay_payload:payload,account_name:pay.account_name||"",promptpay_id:promptpayId}});
 }
 async function adminAction(req,env,user,ctx,section,rest) {
   if(!can(user,section,env)) return fail(req,403);
+  if(section==="discord" && rest[0]==="test" && req.method==="POST") {
+    if(!isOwner(user,env)) return fail(req,403);
+    try {
+      await sendDiscordWebhook(env,{username:"ORmorstore",content:"✅ ทดสอบการเชื่อมต่อ Discord จาก ORmorstore สำเร็จ",embeds:[{title:"Discord เชื่อมต่อแล้ว",description:"ระบบพร้อมส่งการแจ้งเตือนเมื่อมีคำสั่งซื้อใหม่",color:0x5B879E,timestamp:new Date().toISOString(),footer:{text:"ORmorstore"}}]});
+      await audit(env,user,"discord_test","integration","discord",{success:true});
+      return response(req,{success:true,message:"ส่งข้อความทดสอบไปยัง Discord แล้ว"});
+    } catch(error) {
+      await audit(env,user,"discord_test","integration","discord",{success:false,error:String(error?.message||error).slice(0,250)});
+      return response(req,{error:String(error?.message||error).slice(0,250)||"ส่งข้อความทดสอบไม่สำเร็จ"},400);
+    }
+  }
   if(section==="credits" && rest[0]==="grant" && req.method==="POST") {
     const b=await bodyJson(req),email=String(b.email||"").trim().toLowerCase(),amount=Math.round(Number(b.amount||0)*100)/100;
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return response(req,{error:"กรุณากรอกอีเมลสมาชิกให้ถูกต้อง"},400);
@@ -656,10 +704,14 @@ async function adminAction(req,env,user,ctx,section,rest) {
     const b=await bodyJson(req);
     if(req.method==="POST" || req.method==="PATCH" || req.method==="PUT") {
       const oid=rest[0]||id(), label=String(b.label||"").trim(), productId=String(b.product_id||"");
-      if(!label || !await one(env,"SELECT id FROM products WHERE id=?",productId)) return fail(req,400);
-      if(rest[0]) await run(env,"UPDATE product_options SET product_id=?,label=?,price=?,stock=?,sort_order=? WHERE id=?",productId,label,Number(b.price||0),Number(b.stock||0),Number(b.sort_order||0),oid);
-      else await run(env,"INSERT INTO product_options(id,product_id,label,price,stock,sort_order) VALUES(?,?,?,?,?,?)",oid,productId,label,Number(b.price||0),Number(b.stock||0),Number(b.sort_order||0));
+      const product=await one(env,"SELECT id,name FROM products WHERE id=?",productId);
+      if(!label || !product) return fail(req,400);
+      const previous=rest[0]?await one(env,"SELECT stock FROM product_options WHERE id=?",oid):null;
+      const previousStock=Number(previous?.stock||0),nextStock=Number(b.stock||0);
+      if(rest[0]) await run(env,"UPDATE product_options SET product_id=?,label=?,price=?,stock=?,sort_order=? WHERE id=?",productId,label,Number(b.price||0),nextStock,Number(b.sort_order||0),oid);
+      else await run(env,"INSERT INTO product_options(id,product_id,label,price,stock,sort_order) VALUES(?,?,?,?,?,?)",oid,productId,label,Number(b.price||0),nextStock,Number(b.sort_order||0));
       await audit(env,user,rest[0]?"update":"create","product_option",oid,{label,productId});
+      if(nextStock>previousStock) notify(env,ctx,null,"มีสินค้าเติมเข้าสต๊อก",String(product.name)+" · "+label+" เพิ่มสต๊อกจาก "+previousStock+" เป็น "+nextStock+" ชิ้น","/admin/stock","สินค้าเติมเข้าสต๊อก");
       return response(req,{success:true,id:oid});
     }
   }
@@ -752,7 +804,7 @@ async function adminAction(req,env,user,ctx,section,rest) {
         b.category_id=categoryId;
         b.slug=String(b.slug||slugify(productName)).trim();
       }
-      const eid=restId||id(), existing=restId?await one(env,section==="products"?"SELECT id,delivery_method FROM products WHERE id=?":"SELECT id FROM "+table+" WHERE id=?",eid):null;
+      const eid=restId||id(), existing=restId?await one(env,section==="products"?"SELECT id,delivery_method,stock,name FROM products WHERE id=?":"SELECT id FROM "+table+" WHERE id=?",eid):null;
       if(section==="products" && (b.delivery_method===undefined || b.delivery_method===null || b.delivery_method==="")) b.delivery_method=existing?.delivery_method||"manual";
       const values=columns.map(c=>{
         let v=b[c];
@@ -771,6 +823,10 @@ async function adminAction(req,env,user,ctx,section,rest) {
         throw error;
       }
       await audit(env,user,existing?"update":"create",section,eid,{});
+      if(section==="products") {
+        const previousStock=Number(existing?.stock||0),nextStock=Number(b.stock||0);
+        if(nextStock>previousStock) notify(env,ctx,null,"มีสินค้าเติมเข้าสต๊อก","สินค้า "+String(b.name||existing?.name||"สินค้า")+" เพิ่มสต๊อกจาก "+previousStock+" เป็น "+nextStock+" ชิ้น","/admin/stock","สินค้าเติมเข้าสต๊อก");
+      }
       return response(req,{success:true,id:eid});
     }
   }
@@ -874,6 +930,7 @@ async function adminGet(req,env,user,section) {
   if(!can(user,section,env)) return fail(req,403);
   let rows=[];
   switch(section) {
+    case "discord": return response(req,{configured:!!discordWebhookUrl(env)});
     case "dashboard": {
       const stats=await one(env,"SELECT (SELECT COUNT(*) FROM orders) orders,(SELECT COUNT(*) FROM orders WHERE status='pending_payment') pending_payment,(SELECT COUNT(*) FROM orders WHERE status IN ('processing','working')) working,(SELECT COUNT(*) FROM orders WHERE status='completed') completed,(SELECT COUNT(*) FROM users) members,(SELECT COUNT(*) FROM users WHERE date(created_at)=date('now')) new_members,(SELECT COALESCE(SUM(total),0) FROM orders WHERE payment_status='paid') revenue,(SELECT COUNT(*) FROM agents) agents");
       const latest=await all(env,"SELECT o.id,o.order_no,o.total,o.status,o.payment_status,o.created_at,u.name customer_name FROM orders o JOIN users u ON u.id=o.user_id ORDER BY o.created_at DESC LIMIT 8");
@@ -1203,6 +1260,7 @@ async function api(req,env,ctx) {
       const matches=await all(env,"SELECT id,name,email,role FROM users WHERE status='active' AND (lower(email) LIKE '%'||lower(?)||'%' OR lower(name) LIKE '%'||lower(?)||'%') ORDER BY CASE WHEN lower(email)=lower(?) THEN 0 ELSE 1 END,name LIMIT 10",q,q,q);
       return response(req,matches);
     }
+    if(section==="discord" && method==="GET") { if(!isOwner(user,env)) return fail(req,403); return response(req,{configured:!!discordWebhookUrl(env)}); }
     if(section==="support" && parts[0] && method==="GET") {
       if(!can(user,"support",env)) return fail(req,403);
       const ticket=await one(env,"SELECT t.*,u.name customer_name,u.email FROM support_tickets t JOIN users u ON u.id=t.user_id WHERE t.id=?",parts[0]);
