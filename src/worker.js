@@ -443,10 +443,16 @@ async function publicHome(req,env) {
   let viewerAgent=null;
   if(current) viewerAgent=await one(env,"SELECT id FROM agents WHERE user_id=? AND status='approved'",current.id);
   if(viewerAgent) products.forEach(p=>applyAgentProductPrice(p,viewerAgent));
-  const referral=new URL(req.url).searchParams.get("ref");
-  let refCookie="";
-  if(referral) { const a=await one(env,"SELECT id FROM agents WHERE code=? AND status='approved'",referral); if(a) refCookie=cookie("orm_ref",referral,{secure:new URL(req.url).protocol==="https:",maxAge:30*86400}); }
-  const out=response(req,{products,categories,announcements,store:await one(env,"SELECT value_json FROM settings WHERE key='store'"),storefront:await one(env,"SELECT value_json FROM settings WHERE key='storefront'"),viewer_agent:!!viewerAgent});
+  const referral=String(new URL(req.url).searchParams.get("ref")||"").trim().toUpperCase();
+  let refCookie="",referralValid=false,referralName="";
+  if(referral) {
+    const agent=await one(env,"SELECT a.id,a.user_id,u.name FROM agents a JOIN users u ON u.id=a.user_id WHERE a.code=? AND a.status='approved'",referral);
+    if(agent&&agent.user_id!==current?.id) {
+      referralValid=true;referralName=agent.name||"";
+      refCookie=cookie("orm_ref",referral,{secure:new URL(req.url).protocol==="https:",maxAge:30*86400});
+    }
+  }
+  const out=response(req,{products,categories,announcements,store:await one(env,"SELECT value_json FROM settings WHERE key='store'"),storefront:await one(env,"SELECT value_json FROM settings WHERE key='storefront'"),viewer_agent:!!viewerAgent,referral_valid:referralValid,referral_name:referralName});
   if(refCookie) out.headers.append("Set-Cookie",refCookie);
   return out;
 }
