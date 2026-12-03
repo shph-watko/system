@@ -307,6 +307,8 @@ function pushToRole(env,role,payload) {
 }
 async function broadcastNotification(env,ctx,title,message,link) {
   await run(env,"INSERT INTO notifications(id,target_role,title,message,link) VALUES(?,?,?,?,?)",id(),"all",title,message,link||"/notifications");
+  const recipients=await all(env,"SELECT email FROM users WHERE status='active' AND email IS NOT NULL AND email<>''");
+  for(const recipient of recipients) sendMailLater(env,ctx,recipient.email,title,message,"",null);
   ctx.waitUntil(pushToAll(env,pushPayload(title,message,link)).catch(()=>{}));
 }
 
@@ -600,7 +602,7 @@ async function createOrder(req,env,user,ctx) {
   const payload=promptpayPayload(promptpayId,total,orderNo);
   await audit(env,user,"create","order",oid,{order_no:orderNo,total});
   notify(env,ctx,null,"มีคำสั่งซื้อใหม่","เลขคำสั่งซื้อ "+orderNo+" · สมาชิก "+user.name+" ("+user.email+") · ยอดชำระ "+total.toFixed(2)+" บาท รอตรวจสอบการชำระเงิน","/admin/orders","คำสั่งซื้อใหม่");
-  sendMailLater(env,ctx,user.email,"ยืนยันคำสั่งซื้อ "+orderNo,"ระบบได้รับคำสั่งซื้อของคุณแล้ว กรุณาชำระเงินและส่งหลักฐานในหน้ารายละเอียดคำสั่งซื้อ",orderNo,user.id);
+  notify(env,ctx,user.id,"ยืนยันคำสั่งซื้อ "+orderNo,"ระบบได้รับคำสั่งซื้อของคุณแล้ว กรุณาชำระเงินและส่งหลักฐานในหน้ารายละเอียดคำสั่งซื้อ","/orders/"+oid,"ยืนยันคำสั่งซื้อ "+orderNo);
   return response(req,{order:{id:oid,order_no:orderNo,total,status:"pending_payment",expires_at:expiresAt},payment:{promptpay_payload:payload,account_name:pay.account_name||"",promptpay_id:promptpayId}});
 }
 async function adminAction(req,env,user,ctx,section,rest) {
@@ -834,21 +836,19 @@ async function adminAction(req,env,user,ctx,section,rest) {
     if(b.user_id) {
       await run(env,"INSERT INTO notifications(id,user_id,title,message,link) VALUES(?,?,?,?,?)",id(),b.user_id,title,message,String(b.link||""));
       const targetUser=await one(env,"SELECT email FROM users WHERE id=?",b.user_id);
-      if(targetUser?.email && b.send_email!==false) sendMailLater(env,ctx,targetUser.email,title,message,"",b.user_id);
-      if(b.send_push!==false) ctx.waitUntil(pushToUser(env,b.user_id,pushPayload(title,message,b.link)).catch(()=>{}));
+      if(targetUser?.email) sendMailLater(env,ctx,targetUser.email,title,message,"",b.user_id);
+      ctx.waitUntil(pushToUser(env,b.user_id,pushPayload(title,message,b.link)).catch(()=>{}));
     } else {
       await run(env,"INSERT INTO notifications(id,target_role,title,message,link) VALUES(?,?,?,?,?)",id(),target,title,message,String(b.link||""));
       const recipients=target==="all"?await all(env,"SELECT email FROM users WHERE status='active'"):target==="agent"?await all(env,"SELECT u.email FROM users u JOIN agents a ON a.user_id=u.id WHERE a.status='approved'"):await all(env,"SELECT email FROM users WHERE role=? AND status='active'",target);
-      if(b.send_email!==false) for(const recipient of recipients) sendMailLater(env,ctx,recipient.email,title,message,"",null);
-      if(b.send_push!==false) {
-        const payload=pushPayload(title,message,b.link);
-        if(target==="all") ctx.waitUntil(pushToAll(env,payload).catch(()=>{}));
-        else if(target==="agent") ctx.waitUntil(pushToAgents(env,payload).catch(()=>{}));
-        else if(target==="owner") ctx.waitUntil(pushToOwners(env,payload).catch(()=>{}));
-        else ctx.waitUntil(pushToRole(env,target,payload).catch(()=>{}));
-      }
+      for(const recipient of recipients) if(recipient.email) sendMailLater(env,ctx,recipient.email,title,message,"",null);
+      const payload=pushPayload(title,message,b.link);
+      if(target==="all") ctx.waitUntil(pushToAll(env,payload).catch(()=>{}));
+      else if(target==="agent") ctx.waitUntil(pushToAgents(env,payload).catch(()=>{}));
+      else if(target==="owner") ctx.waitUntil(pushToOwners(env,payload).catch(()=>{}));
+      else ctx.waitUntil(pushToRole(env,target,payload).catch(()=>{}));
     }
-    await audit(env,user,"create","notification",null,{title,target,send_push:b.send_push!==false});
+    await audit(env,user,"create","notification",null,{title,target,send_email:true,send_push:true});
     return response(req,{success:true});
   }
   if(section==="settings" && req.method==="POST") {
