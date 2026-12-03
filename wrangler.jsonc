@@ -8,6 +8,7 @@
   ],
   "vars": {
     "APP_NAME": "ORmorstore",
+    "GMAIL_USER": "no.reply.ormorstore@gmail.com",
     "MAX_UPLOAD_MB": "25",
     "VAPID_PUBLIC_KEY": "BK6S47MtsH9KnPiAoIlUzLfDOcZgRlh5j0eCJy5zJpZLdndKKc109G35w1Ok4q2pFXWNMSXDSByt1aMvMtLTpLw",
     "VAPID_SUBJECT": "https://system.hr-phonixcenter.workers.dev"
@@ -23,6 +24,11 @@
     {
       "binding": "FILES",
       "bucket_name": "ormorstore-assets"
+    }
+  ],
+  "send_email": [
+    {
+      "name": "EMAIL"
     }
   ],
   "rules": [
