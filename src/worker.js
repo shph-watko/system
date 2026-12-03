@@ -337,7 +337,9 @@ function notifyDiscordNewOrder(env,ctx,order){
     {name:'ยอดรวม',value:'฿'+Number(order.total||0).toFixed(2),inline:true},
     {name:'การชำระเงิน',value:order.paymentMethod==='credits'?'ชำระด้วยเครดิตแล้ว':'รอชำระผ่านพร้อมเพย์',inline:true}
   ];
-  items.slice(0,8).forEach((item,index)=>{
+  let includedItems=0,remainingEmbedChars=5200;
+  for(let index=0;index<items.length && includedItems<20 && fields.length<24 && remainingEmbedChars>100;index++){
+    const item=items[index];
     const answers=Object.entries(item.entered||{})
       .filter(([key,value])=>key!=='__labels' && value!==null && value!==undefined && String(value).trim()!=='')
       .map(([key,value])=>String((item.fieldLabels||{})[key]||key)+': '+String(value).replace(/@/g,'@\u200b').slice(0,220));
@@ -346,9 +348,17 @@ function notifyDiscordNewOrder(env,ctx,order){
       'จำนวน: '+Number(item.qty||1)+' · ยอด: ฿'+Number(item.amount||0).toFixed(2),
       answers.length?'ข้อมูลสำหรับดำเนินการ:\n'+answers.join('\n'):'ไม่มีข้อมูลเพิ่มเติมที่ลูกค้ากรอก'
     ].filter(Boolean).join('\n');
-    fields.push({name:'สินค้า '+(index+1)+' · '+String(item.p?.name||'สินค้า').slice(0,180),value:details.slice(0,1024),inline:false});
-  });
-  if(items.length>8) fields.push({name:'รายการอื่น',value:'มีสินค้าอีก '+(items.length-8)+' รายการ · เปิดดูข้อมูลทั้งหมดในหน้าจัดการคำสั่งซื้อ',inline:false});
+    const fieldName='สินค้า '+(index+1)+' · '+String(item.p?.name||'สินค้า').slice(0,180);
+    const allowedValueLength=Math.max(0,Math.min(1024,remainingEmbedChars-fieldName.length-8));
+    if(allowedValueLength<60) break;
+    const value=details.slice(0,allowedValueLength);
+    fields.push({name:fieldName,value,inline:false});
+    remainingEmbedChars-=fieldName.length+value.length;
+    includedItems++;
+  }
+  if(includedItems<items.length && fields.length<25 && remainingEmbedChars>100){
+    fields.push({name:'ข้อมูลเพิ่มเติม',value:'ยังมีสินค้าอีก '+(items.length-includedItems)+' รายการ หรือข้อมูลยาวเกินขีดจำกัดของ Discord · เปิดดูรายละเอียดทั้งหมดในหน้าจัดการคำสั่งซื้อ',inline:false});
+  }
   const embed={
     title:'🛒 มีคำสั่งซื้อสินค้าใหม่',
     description:'เลขคำสั่งซื้อ **'+String(order.orderNo||'-')+'**',
