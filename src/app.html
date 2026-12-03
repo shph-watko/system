@@ -300,7 +300,7 @@ lock:'<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1
 help:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4.5 1.5c-1 1-2 1-2 3M12 17h.01"/>'
 };
 function ico(name){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(iconNames[name]||iconNames.file)+'</svg>'}
-const state={user:null,home:null,products:[],announcements:[],orders:[],categories:[],cart:[],view:'home',adminSection:'dashboard',adminData:null,activeProduct:null,productOptions:[],productReviews:{reviews:[],summary:{}},activeAnnouncement:null,activePage:null,pages:[],query:'',csrf:'',agent:null,settings:null,paymentTimer:null};
+const state={user:null,home:null,products:[],announcements:[],orders:[],categories:[],cart:[],view:'home',adminSection:'dashboard',adminData:null,activeProduct:null,productOptions:[],productReviews:{reviews:[],summary:{}},activeAnnouncement:null,activePage:null,pages:[],query:'',csrf:'',agent:null,settings:null,paymentTimer:null,creditData:null,creditSearchResults:[],creditMemberSelected:null,creditSearchTimer:null};
 state.cart=parse(localStorage.getItem('orm_cart'),[]);
 function cookieValue(name){const m=document.cookie.match(new RegExp('(?:^|; )'+name+'=([^;]*)'));return m?decodeURIComponent(m[1]):''}
 async function api(path,options){
@@ -356,7 +356,7 @@ async function registerStoreServiceWorker(){if(!('serviceWorker' in navigator))r
 async function init(){
  const welcomePush=new URLSearchParams(location.search).get('welcomePush')==='1';
  if(welcomePush){const cleanUrl=new URL(location.href);cleanUrl.searchParams.delete('welcomePush');history.replaceState({},'',cleanUrl.pathname+cleanUrl.search+cleanUrl.hash)}
- try{await registerStoreServiceWorker();await api('/api/csrf');const me=await api('/api/me');state.user=me.user;const referral=new URLSearchParams(location.search).get('ref');const home=await api('/api/home'+(referral?'?ref='+encodeURIComponent(referral):''));state.home=home;state.products=home.products||[];state.categories=home.categories||[];state.announcements=home.announcements||[];state.pages=await api('/api/pages');const n=state.user?await api('/api/notifications'):[];$('#noticeDot').classList.toggle('hidden',!Array.isArray(n)||!n.some(x=>!x.read_at));}
+ try{await registerStoreServiceWorker();await api('/api/csrf');const me=await api('/api/me');state.user=me.user;if(state.user){try{state.creditData=await api('/api/credits')}catch{state.creditData={balance:0,transactions:[],topups:[]}}}const referral=new URLSearchParams(location.search).get('ref');const home=await api('/api/home'+(referral?'?ref='+encodeURIComponent(referral):''));state.home=home;state.products=home.products||[];state.categories=home.categories||[];state.announcements=home.announcements||[];state.pages=await api('/api/pages');const n=state.user?await api('/api/notifications'):[];$('#noticeDot').classList.toggle('hidden',!Array.isArray(n)||!n.some(x=>!x.read_at));}
  catch(e){toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
  saveCart();navRender();render();await handleAppDeepLink();
  if(welcomePush&&state.user)showWelcomePushPrompt();
@@ -369,6 +369,7 @@ function render(){
  else if(state.view==='product')app.innerHTML=productPage()+productReviewsSection();
  else if(state.view==='cart')app.innerHTML=cartPage();
  else if(state.view==='orders')renderOrders(app);
+ else if(state.view==='credits')renderCredits(app);
  else if(state.view==='updates')renderUpdates(app);
  else if(state.view==='announcement')renderAnnouncement(app);
  else if(state.view==='store-page')renderStorePage(app);
@@ -387,6 +388,7 @@ async function handleAppDeepLink(){
  if(path==='/')return;
  if(path==='/shop'){go('shop');return}
  if(path==='/orders'){go('orders');return}
+ if(path==='/credits'){go('credits');return}
  if(path.startsWith('/orders/')){
   if(!state.user){go('account');return}
   go('orders');await showOrder(path.split('/').pop());return;
@@ -553,31 +555,88 @@ function addProductToCart(){
  saveCart();toast('เพิ่มสินค้าลงตะกร้าแล้ว');go('cart');
 }
 function cartPage(){
- const subtotal=state.cart.reduce((s,x)=>s+Number(x.price)*x.qty,0);
+ const subtotal=state.cart.reduce((sum,x)=>sum+Number(x.price)*x.qty,0);
+ const walletBalance=Number(state.creditData?.balance||0),walletDefault=walletBalance>0&&walletBalance>=subtotal;
+ const choices='<div class="field" style="margin-top:17px"><label>ช่องทางชำระเงิน</label><label class="order-item" style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><input type="radio" name="cartPaymentMethod" value="promptpay" '+(!walletDefault?'checked':'')+'> <span>โอนผ่าน QR พร้อมเพย์</span></label><label class="order-item" style="display:flex;align-items:center;gap:10px"><input type="radio" name="cartPaymentMethod" value="credits" '+(walletDefault?'checked':'')+'> <span style="flex:1"><b>ใช้เครดิตในกระเป๋า</b><small class="muted" style="display:block">ยอดเครดิตคงเหลือ '+money(walletBalance)+'</small></span></label>'+(walletBalance<subtotal?'<small class="muted">เครดิตอาจไม่พอกับยอดสั่งซื้อหลังคำนวณส่วนลด · <a href="/credits" onclick="event.preventDefault();go(\'credits\')">เติมเครดิต</a></small>':'<small class="muted">เมื่อยืนยัน ระบบจะหักเครดิตตามยอดสุทธิทันที</small>')+'</div>';
  return '<div class="page-head"><div><h1>ตะกร้าสินค้า</h1><p>ตรวจสอบสินค้าและข้อมูลก่อนสั่งซื้อ</p></div><button class="link-btn" onclick="go(\'shop\')">'+ico('back')+' เลือกสินค้าต่อ</button></div><div class="grid-2"><div class="stack">'+(state.cart.length?state.cart.map((x,i)=>{
   const configs=(x.optionDetails||[]).map(v=>'<div class="small muted">'+esc(v.groupLabel)+': '+esc(v.label)+'</div>').join('');
-  const answers=(x.fields||[]).map(f=>x.formValues?.[f.key]?'<div class="small muted">'+esc(f.label||f.key)+': '+esc(x.formValues[f.key])+'</div>':'').join('');
+  const answers=(x.fields||[]).map(field=>x.formValues?.[field.key]?'<div class="small muted">'+esc(field.label||field.key)+': '+esc(x.formValues[field.key])+'</div>':'').join('');
   return '<div class="order-item"><div class="row-between"><b>'+esc(x.name)+'</b><button class="link-btn" onclick="removeCart('+i+')">'+ico('trash')+' ลบ</button></div>'+(configs||answers?'<div style="margin-top:7px">'+configs+answers+'</div>':'')+'<div class="row-between small muted" style="margin-top:9px"><span>'+x.qty+' ชิ้น · '+money(x.price)+' / ชิ้น</span><b>'+money(x.price*x.qty)+'</b></div></div>';
- }).join(''):'<div class="empty">'+ico('cart')+'<div>ยังไม่มีสินค้าในตะกร้า</div><button class="btn btn-primary" style="margin-top:14px" onclick="go(\'shop\')">เลือกซื้อสินค้า</button></div>')+'</div><div class="panel"><h3 style="margin-top:0">สรุปคำสั่งซื้อ</h3><div class="row-between"><span class="muted small">ยอดสินค้า</span><b>'+money(subtotal)+'</b></div><div class="field" style="margin-top:17px"><label>โค้ดส่วนลด (ถ้ามี)</label><input id="cartCoupon" placeholder="กรอกโค้ดคูปอง"></div><div class="field"><label>หมายเหตุถึงร้าน</label><textarea id="cartNote" placeholder="กรอกหมายเหตุเพิ่มเติม"></textarea></div><div class="divider"></div><div class="row-between"><b>ยอดรวม</b><strong class="price">'+money(subtotal)+'</strong></div><button class="btn btn-primary btn-block" style="margin-top:16px" '+(!state.cart.length?'disabled':'')+' onclick="checkout()">'+ico('lock')+' ยืนยันสั่งซื้อ</button><p class="small muted" style="line-height:1.7">หลังสั่งซื้อ กรุณาชำระเงินผ่าน QR พร้อมเพย์และส่งหลักฐานเพื่อให้แอดมินตรวจสอบ</p></div></div>';
+ }).join(''):'<div class="empty">'+ico('cart')+'<div>ยังไม่มีสินค้าในตะกร้า</div><button class="btn btn-primary" style="margin-top:14px" onclick="go(\'shop\')">เลือกซื้อสินค้า</button></div>')+'</div><div class="panel"><h3 style="margin-top:0">สรุปคำสั่งซื้อ</h3><div class="row-between"><span class="muted small">ยอดสินค้า</span><b>'+money(subtotal)+'</b></div><div class="field" style="margin-top:17px"><label>โค้ดส่วนลด (ถ้ามี)</label><input id="cartCoupon" placeholder="กรอกโค้ดคูปอง"></div><div class="field"><label>หมายเหตุถึงร้าน</label><textarea id="cartNote" placeholder="กรอกหมายเหตุเพิ่มเติม"></textarea></div>'+choices+'<div class="divider"></div><div class="row-between"><b>ยอดรวม</b><strong class="price">'+money(subtotal)+'</strong></div><button class="btn btn-primary btn-block" style="margin-top:16px" '+(!state.cart.length?'disabled':'')+' onclick="checkout()">'+ico('lock')+' ยืนยันสั่งซื้อ</button><p class="small muted" style="line-height:1.7">การชำระด้วยเครดิตจะหักยอดทันที ส่วนพร้อมเพย์ต้องส่งหลักฐานให้ร้านตรวจสอบ</p></div></div>';
 }
 function removeCart(i){state.cart.splice(i,1);saveCart();render()}
 async function checkout(){
  if(!state.user){openLogin();return}
  try{
-  const payload={items:state.cart.map(x=>({productId:x.productId,optionId:x.optionId||null,optionGroups:x.optionGroups||{},qty:x.qty,fields:x.formValues})),coupon:$('#cartCoupon')?.value||'',note:$('#cartNote')?.value||''};
+  const paymentMethod=document.querySelector('input[name="cartPaymentMethod"]:checked')?.value||'promptpay';
+  const payload={items:state.cart.map(x=>({productId:x.productId,optionId:x.optionId||null,optionGroups:x.optionGroups||{},qty:x.qty,fields:x.formValues})),coupon:$('#cartCoupon')?.value||'',note:$('#cartNote')?.value||'',payment_method:paymentMethod};
   const r=await api('/api/orders',{method:'POST',body:payload});
   state.cart=[];saveCart();
-  const order=r.order,pay=r.payment;
+  const order=r.order,pay=r.payment||{};
+  if(pay.method==='credits'){
+   if(state.creditData)state.creditData.balance=Number(r.credit_balance||0);else state.creditData={balance:Number(r.credit_balance||0),transactions:[],topups:[]};
+   openModal('สั่งซื้อสำเร็จ','<div style="text-align:center"><div class="pill">คำสั่งซื้อ '+esc(order.order_no)+'</div><h2 style="margin:14px 0 5px">ชำระด้วยเครดิตเรียบร้อยแล้ว</h2><div class="price" style="font-size:28px">'+money(order.total)+'</div><p class="muted">หักเครดิตจากกระเป๋าของคุณแล้ว</p><div class="panel"><div class="small muted">เครดิตคงเหลือ</div><strong class="price">'+money(r.credit_balance)+'</strong></div></div>','<button class="btn btn-soft" onclick="closeModal();go(\'credits\')">ดูเครดิต</button><button class="btn btn-primary" onclick="closeModal();go(\'orders\')">ดูคำสั่งซื้อ</button>');
+   return;
+  }
   const body='<div style="text-align:center"><span class="pill">คำสั่งซื้อ '+esc(order.order_no)+'</span><h2 style="margin:12px 0 3px">ชำระเงินผ่านพร้อมเพย์</h2><div class="price" style="font-size:28px">'+money(order.total)+'</div><div class="small muted">กรุณาชำระภายใน <b id="paymentCountdown">กำลังคำนวณเวลา</b></div><div class="qr-box" id="qrArea">'+(pay.promptpay_payload?'':'<span class="muted small">กรุณาตั้งค่าหมายเลขพร้อมเพย์ในหลังบ้าน</span>')+'</div><div class="small muted">'+(pay.account_name?'ชื่อบัญชี '+esc(pay.account_name):'')+'</div><div class="small muted">หมายเลขพร้อมเพย์ '+esc(pay.promptpay_id||'ยังไม่ได้ตั้งค่า')+'</div><div class="divider"></div><div class="field" style="text-align:left"><label>แนบสลิปการโอนเงิน</label><input type="file" id="slipFile" accept="image/*,.pdf"></div><button class="btn btn-primary btn-block" onclick="uploadSlip(\''+order.id+'\')">ส่งหลักฐานการชำระเงิน</button><p class="small muted">รายการจะอยู่ในสถานะรอตรวจสอบจนกว่าแอดมินจะยืนยัน</p></div>';
   openModal('ชำระเงิน',body,'<button class="btn btn-soft" onclick="closeModal();go(\'orders\')">ไปยังคำสั่งซื้อของฉัน</button>');
   startPaymentCountdown(order.expires_at);if(pay.promptpay_payload&&window.QRCode)setTimeout(()=>new QRCode($('#qrArea'),{text:pay.promptpay_payload,width:170,height:170,colorDark:'#34566d',colorLight:'#ffffff'}),100);
- }catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
+ }catch(error){toast(error?.message||'เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
 }
 function startPaymentCountdown(expiresAt){if(state.paymentTimer)clearInterval(state.paymentTimer);const el=$('#paymentCountdown');if(!el)return;const update=()=>{const remain=Math.max(0,Date.parse(expiresAt||'')-Date.now());if(!Number.isFinite(remain)||remain<=0){el.textContent='หมดเวลาชำระเงิน';el.style.color='var(--danger)';const btn=$('#modalBody button.btn-primary');if(btn)btn.disabled=true;clearInterval(state.paymentTimer);return}const m=Math.floor(remain/60000),sec=Math.floor(remain%60000/1000);el.textContent=String(m).padStart(2,'0')+':'+String(sec).padStart(2,'0')};update();state.paymentTimer=setInterval(update,1000)}
 async function uploadSlip(orderId){
  const f=$('#slipFile')?.files?.[0];if(!f){toast('กรุณาเลือกไฟล์สลิป','error');return}
  const fd=new FormData();fd.append('file',f);
  try{await api('/api/orders/'+orderId+'/slip',{method:'POST',body:fd});closeModal();toast('ส่งหลักฐานแล้ว รอแอดมินตรวจสอบ');go('orders')}catch{toast('เกิดข้อผิดพลาด ไม่สามารถทำรายการได้','error')}
+}
+function creditTransactionLabel(type){return ({topup:'เติมเครดิต',admin_credit:'แอดมินเพิ่มเครดิต',purchase:'ชำระค่าสินค้า',refund:'คืนเครดิต',adjustment:'ปรับยอดเครดิต'}[type]||'รายการเครดิต')}
+async function renderCredits(app){
+ if(!state.user){app.innerHTML=loginPage();return}
+ try{state.creditData=await api('/api/credits')}catch(error){app.innerHTML='<div class="empty">'+esc(error?.message||'ไม่สามารถโหลดข้อมูลเครดิตได้')+'</div>';return}
+ const data=state.creditData||{},topups=data.topups||[],transactions=data.transactions||[];
+ app.innerHTML='<div class="page-head"><div><h1>เครดิตของฉัน</h1><p>เติมเครดิต ใช้ชำระสินค้า และตรวจสอบประวัติย้อนหลัง</p></div></div><div class="panel"><div class="small muted">เครดิตคงเหลือ</div><div class="price" style="font-size:32px;margin:5px 0 14px">'+money(data.balance||0)+'</div><button class="btn btn-primary" onclick="requestCreditTopup()">'+ico('plus')+' เติมเครดิต</button></div><section class="section panel"><h3 style="margin-top:0">รายการเติมเครดิต</h3><div class="stack">'+(topups.length?topups.map(t=>'<div class="order-item"><div class="row-between"><b>'+esc(t.topup_no)+'</b>'+statusBadge(t.status)+'</div><div class="row-between small muted" style="margin-top:7px"><span>'+new Date(t.created_at).toLocaleString('th-TH')+'</span><b>'+money(t.amount)+'</b></div>'+(t.slip_name?'<div class="small muted">แนบหลักฐาน: '+esc(t.slip_name)+'</div>':'')+(t.rejection_reason?'<div class="small" style="color:var(--danger)">'+esc(t.rejection_reason)+'</div>':'')+'</div>').join(''):'<div class="empty">ยังไม่มีรายการเติมเครดิต</div>')+'</div></section><section class="section panel"><h3 style="margin-top:0">ประวัติเครดิต</h3><div class="stack">'+(transactions.length?transactions.map(t=>'<div class="row-between order-item"><span><b>'+creditTransactionLabel(t.type)+'</b><small class="muted" style="display:block">'+esc(t.description||'')+' · '+new Date(t.created_at).toLocaleString('th-TH')+'</small></span><span style="text-align:right"><b style="color:'+(Number(t.amount)>=0?'var(--success)':'var(--ink)')+'">'+(Number(t.amount)>0?'+':'')+money(t.amount)+'</b><small class="muted" style="display:block">คงเหลือ '+money(t.balance_after)+'</small></span></div>').join(''):'<div class="empty">ยังไม่มีประวัติการใช้เครดิต</div>')+'</div></section>';
+}
+async function requestCreditTopup(){
+ const amount=Math.round(Number($('#creditTopupAmount')?.value||0)*100)/100;
+ if(!Number.isFinite(amount)||amount<=0||amount>100000){toast('กรุณากรอกจำนวนเครดิตมากกว่า 0 และไม่เกิน 100,000 บาท','error');return}
+ try{
+  const r=await api('/api/credits/topups',{method:'POST',body:{amount}}),t=r.topup,p=r.payment;
+  const body='<div style="text-align:center"><div class="pill">'+esc(t.topup_no)+'</div><h2 style="margin:12px 0 4px">เติมเครดิต '+money(t.amount)+'</h2><div class="small muted">กรุณาโอนเงินภายใน <b id="paymentCountdown">กำลังคำนวณเวลา</b></div><div class="qr-box" id="creditTopupQr">'+(p.promptpay_payload?'':'<span class="muted small">ไม่พบข้อมูลพร้อมเพย์</span>')+'</div><div class="small muted">'+(p.account_name?'ชื่อบัญชี '+esc(p.account_name):'')+'</div><div class="small muted">พร้อมเพย์ '+esc(p.promptpay_id||'')+'</div><div class="divider"></div><div class="field" style="text-align:left"><label>แนบสลิปการโอนเงิน</label><input id="creditTopupSlip" type="file" accept="image/*,.pdf"></div><button class="btn btn-primary btn-block" onclick="uploadCreditTopupSlip(\''+t.id+'\')">ส่งหลักฐานการเติมเครดิต</button><p class="small muted">เครดิตจะเข้ากระเป๋าหลังแอดมินตรวจสอบการชำระเงินแล้ว</p></div>';
+  openModal('ชำระเงินเพื่อเติมเครดิต',body,'<button class="btn btn-soft" onclick="closeModal();go(\'credits\')">ปิด</button>');
+  startPaymentCountdown(t.expires_at);if(p.promptpay_payload&&window.QRCode)setTimeout(()=>new QRCode($('#creditTopupQr'),{text:p.promptpay_payload,width:180,height:180,colorDark:'#34566d',colorLight:'#ffffff'}),100);
+ }catch(error){toast(error?.message||'สร้างรายการเติมเครดิตไม่สำเร็จ','error')}
+}
+async function uploadCreditTopupSlip(topupId){
+ const file=$('#creditTopupSlip')?.files?.[0];if(!file){toast('กรุณาเลือกไฟล์สลิป','error');return}
+ const fd=new FormData();fd.append('file',file);
+ try{await api('/api/credits/topups/'+topupId+'/slip',{method:'POST',body:fd});closeModal();toast('ส่งหลักฐานแล้ว รอแอดมินตรวจสอบ');go('credits')}catch(error){toast(error?.message||'ส่งหลักฐานไม่สำเร็จ','error')}
+}
+function creditsAdminPage(data){
+ const topups=data.topups||[],recent=data.recent||[],stats=data.stats||{};
+ return '<div class="page-head"><div><button class="link-btn" onclick="adminBack()">'+ico('back')+' กลับหน้าเมนู</button><h1 style="margin-top:9px">จัดการเครดิตสมาชิก</h1><p>เพิ่มเครดิต ค้นหาสมาชิก และตรวจสอบการเติมเครดิต</p></div></div><div class="grid-3"><div class="stat-card"><div class="stat-label">รอตรวจสอบการเติม</div><div class="stat-value">'+Number(stats.pending_review||0)+'</div></div><div class="stat-card"><div class="stat-label">ครั้งที่แอดมินเพิ่มเครดิต</div><div class="stat-value">'+Number(stats.admin_grants||0)+'</div></div><div class="stat-card"><div class="stat-label">ยอดสุทธิเครดิตในระบบ</div><div class="stat-value">'+money(stats.net_credits||0)+'</div></div></div><section class="section panel"><h3 style="margin-top:0">เพิ่มเครดิตให้สมาชิก</h3><div class="field"><label>ค้นหาด้วยอีเมลหรือชื่อสมาชิก</label><input id="creditMemberSearch" type="search" autocomplete="off" placeholder="พิมพ์อีเมลหรือชื่ออย่างน้อย 2 ตัวอักษร" oninput="searchCreditMembers(this.value)"><div id="creditMemberResults" class="stack" style="margin-top:7px"></div></div><div id="creditSelectedMember" class="small muted">ยังไม่ได้เลือกสมาชิก</div><div class="form-grid"><div class="field"><label>จำนวนเครดิต (บาท)</label><input id="creditGrantAmount" type="number" min="0.01" step="0.01" placeholder="เช่น 100"></div><div class="field"><label>หมายเหตุ (ถ้ามี)</label><input id="creditGrantNote" placeholder="เช่น ชดเชย / โบนัสสมาชิก"></div></div><button class="btn btn-primary" onclick="grantCreditToMember()">'+ico('plus')+' เพิ่มเครดิตและแจ้งสมาชิก</button><p class="small muted">เมื่อเพิ่มสำเร็จ ระบบจะส่งอีเมล การแจ้งเตือนในระบบ และ Web Push ไปยังสมาชิก</p></section><section class="section panel"><h3 style="margin-top:0">รายการเติมเครดิตที่ส่งหลักฐานแล้ว</h3><div class="stack">'+(topups.length?topups.map(t=>'<div class="order-item"><div class="row-between"><b>'+esc(t.topup_no)+'</b>'+statusBadge(t.status)+'</div><div class="small muted" style="margin-top:5px">'+esc(t.customer_name)+' · '+esc(t.customer_email)+'</div><div class="row-between" style="margin-top:8px"><b>'+money(t.amount)+'</b><span class="small muted">'+new Date(t.created_at).toLocaleString('th-TH')+'</span></div>'+(t.slip_key?'<a class="btn btn-soft btn-sm" style="margin-top:8px" href="/api/files/'+encodeURIComponent(t.slip_key)+'?preview=1" target="_blank" rel="noopener">ดูหลักฐานการโอน</a>':'')+(t.status==='pending_review'?'<div class="row" style="margin-top:9px"><button class="btn btn-primary btn-sm" onclick="reviewCreditTopup(\''+t.id+'\',\'approve\')">อนุมัติและเพิ่มเครดิต</button><button class="btn btn-danger btn-sm" onclick="reviewCreditTopup(\''+t.id+'\',\'reject\')">ไม่อนุมัติ</button></div>':'')+'</div>').join(''):'<div class="empty">ยังไม่มีรายการเติมเครดิตที่รอตรวจสอบ</div>')+'</div></section><section class="section panel"><h3 style="margin-top:0">ประวัติการเคลื่อนไหวเครดิตล่าสุด</h3><div class="stack">'+(recent.length?recent.map(t=>'<div class="row-between order-item"><span><b>'+esc(t.customer_name)+' · '+esc(t.customer_email)+'</b><small class="muted" style="display:block">'+creditTransactionLabel(t.type)+' · '+esc(t.description||'')+'</small></span><span style="text-align:right"><b>'+(Number(t.amount)>0?'+':'')+money(t.amount)+'</b><small class="muted" style="display:block">'+new Date(t.created_at).toLocaleString('th-TH')+'</small></span></div>').join(''):'<div class="empty">ยังไม่มีรายการเครดิต</div>')+'</div></section>';
+}
+function searchCreditMembers(q){
+ if(state.creditSearchTimer)clearTimeout(state.creditSearchTimer);
+ const root=$('#creditMemberResults');if(!root)return;
+ if(String(q||'').trim().length<2){state.creditSearchResults=[];root.innerHTML='';return}
+ root.innerHTML='<div class="small muted">กำลังค้นหาสมาชิก...</div>';
+ state.creditSearchTimer=setTimeout(async()=>{try{const rows=await api('/api/admin/credits/search?q='+encodeURIComponent(String(q).trim()));state.creditSearchResults=rows||[];root.innerHTML=state.creditSearchResults.length?state.creditSearchResults.map((u,i)=>'<button type="button" class="order-item" style="text-align:left" onclick="selectCreditMember('+i+')"><b>'+esc(u.name)+'</b><small class="muted" style="display:block">'+esc(u.email)+' · '+esc(u.role)+'</small></button>').join(''):'<div class="small muted">ไม่พบสมาชิกที่ตรงกับคำค้น</div>'}catch(error){root.innerHTML='<div class="small" style="color:var(--danger)">'+esc(error?.message||'ค้นหาสมาชิกไม่สำเร็จ')+'</div>'}},250);
+}
+function selectCreditMember(index){
+ const u=state.creditSearchResults[index];if(!u)return;state.creditMemberSelected=u;
+ const chosen=$('#creditSelectedMember');if(chosen)chosen.innerHTML='<b>สมาชิกที่เลือก:</b> '+esc(u.name)+' · '+esc(u.email);
+ const root=$('#creditMemberResults');if(root)root.innerHTML='';
+ const input=$('#creditMemberSearch');if(input)input.value=u.email;
+}
+async function grantCreditToMember(){
+ const u=state.creditMemberSelected,amount=Math.round(Number($('#creditGrantAmount')?.value||0)*100)/100,note=$('#creditGrantNote')?.value||'';
+ if(!u){toast('กรุณาค้นหาและเลือกสมาชิกก่อน','error');return}
+ if(!Number.isFinite(amount)||amount<=0){toast('กรุณากรอกจำนวนเครดิตให้ถูกต้อง','error');return}
+ try{const r=await api('/api/admin/credits/grant',{method:'POST',body:{email:u.email,amount,note}});state.creditMemberSelected=null;toast('เพิ่มเครดิตให้ '+u.email+' สำเร็จ · คงเหลือ '+money(r.balance));await loadAdmin('credits')}catch(error){toast(error?.message||'เพิ่มเครดิตไม่สำเร็จ','error')}
+}
+async function reviewCreditTopup(id,action){
+ let reason='';if(action==='reject'){reason=prompt('ระบุเหตุผลที่ไม่อนุมัติการเติมเครดิต','กรุณาตรวจสอบสลิปและส่งใหม่')||'';if(!reason.trim())return}
+ try{await api('/api/admin/credits/topups/'+id,{method:'PATCH',body:{action,reason}});toast(action==='approve'?'อนุมัติและเพิ่มเครดิตแล้ว':'ไม่อนุมัติรายการเติมเครดิตแล้ว');await loadAdmin('credits')}catch(error){toast(error?.message||'บันทึกผลตรวจสอบไม่สำเร็จ','error')}
 }
 async function renderOrders(app){
  if(!state.user){app.innerHTML=loginPage();return}
@@ -610,7 +669,7 @@ function renderAccount(app){
  if(!state.user){app.innerHTML=loginPage();return}
  const u=state.user;
  app.innerHTML='<div class="page-head"><div><h1>บัญชีของฉัน</h1><p>จัดการโปรไฟล์และบริการสมาชิก</p></div></div><div class="panel"><div class="row"><img class="avatar" style="width:58px;height:58px" src="'+esc(u.avatar_url||'')+'" onerror="this.style.display=\'none\'"><div><b style="font-size:17px">'+esc(u.name)+'</b><div class="small muted">'+esc(u.email)+'</div><span class="pill" style="margin-top:5px">'+esc(u.role)+'</span></div></div><div class="divider"></div><div class="row-between"><div><div class="small muted">ระดับสมาชิก</div><b>'+esc(u.tier?.name||'Member')+'</b></div><div style="text-align:right"><div class="small muted">แต้มสะสม</div><b>'+Number(u.points||0).toLocaleString('th-TH')+'</b></div></div><div class="small muted" style="margin-top:6px">ยอดซื้อสะสม '+money(u.lifetime_spend)+'</div><div class="divider"></div><div class="grid-2"><div class="field"><label>ชื่อที่แสดง</label><input id="profileName" value="'+esc(u.name)+'"></div><div class="field"><label>เบอร์โทรศัพท์</label><input id="profilePhone" value="'+esc(u.phone||'')+'"></div></div><button class="btn btn-primary" onclick="saveProfile()">บันทึกข้อมูล</button></div><section class="section admin-menu">'+[
-['orders','orders','คำสั่งซื้อ','ติดตามรายการซื้อ'],['wishlist','star','สินค้าที่บันทึก','รายการที่สนใจ'],['notifications','bell','การแจ้งเตือน','ข่าวสารและสถานะ'],['agent','users','ระบบตัวแทน','ยอดขายและค่าคอมมิชชัน'],['support','help','ติดต่อร้าน','ส่งข้อความถึงทีมงาน'],['account','user','ระดับสมาชิก','ยอดซื้อสะสมและสิทธิ์']
+['orders','orders','คำสั่งซื้อ','ติดตามรายการซื้อ'],['credits','wallet','เครดิตของฉัน','เติมเครดิต ดูยอดคงเหลือและประวัติ'],['wishlist','star','สินค้าที่บันทึก','รายการที่สนใจ'],['notifications','bell','การแจ้งเตือน','ข่าวสารและสถานะ'],['agent','users','ระบบตัวแทน','ยอดขายและค่าคอมมิชชัน'],['support','help','ติดต่อร้าน','ส่งข้อความถึงทีมงาน'],['account','user','ระดับสมาชิก','ยอดซื้อสะสมและสิทธิ์']
 ].map(x=>'<button class="admin-link" onclick="go(\''+x[0]+'\')"><span class="category-icon">'+ico(x[1])+'</span><span><strong>'+x[2]+'</strong><small>'+x[3]+'</small></span></button>').join('')+(isStaff()?'<button class="admin-link" onclick="go(\'admin\')"><span class="category-icon">'+ico('admin')+'</span><span><strong>หลังบ้านแอดมิน</strong><small>จัดการร้านค้า</small></span></button>':'')+'</section><div class="panel section"><div class="row-between" style="flex-wrap:wrap"><div><b>การแจ้งเตือนบนอุปกรณ์นี้</b><div class="small muted">รับสถานะคำสั่งซื้อและประกาศ แม้ไม่ได้เปิดหน้าเว็บ</div><div id="pushStatusText" class="small muted" style="margin-top:5px">กำลังตรวจสอบอุปกรณ์...</div></div><button class="btn btn-primary btn-sm" id="pushToggle" onclick="toggleWebPush()">เปิด Web Push</button></div></div><button class="btn btn-outline btn-block" style="margin-top:18px" onclick="logout()">ออกจากระบบ</button>';
  refreshPushButton();
 }
@@ -748,7 +807,7 @@ async function submitWithdraw(){try{await api('/api/agent/withdraw',{method:'POS
 const adminMenu=[
 ['dashboard','chart','ภาพรวมร้านค้า','ยอดขายและสถานะทั้งหมด'],
 ['orders','orders','คำสั่งซื้อ','จัดการออเดอร์'],
-['payments','wallet','ตรวจสอบสลิป','อนุมัติและปฏิเสธ'],
+['payments','wallet','ตรวจสอบสลิป','อนุมัติและปฏิเสธ'],['credits','wallet','เครดิตสมาชิก','เพิ่มเครดิตและตรวจสอบการเติม'],
 ['products','grid','สินค้า','เพิ่มและแก้ไขสินค้า'],
 ['options','apps','แพ็กเกจสินค้า','ราคาและตัวเลือก'],
 ['categories','apps','หมวดหมู่สินค้า','จัดกลุ่มสินค้า'],
@@ -774,7 +833,7 @@ const adminMenu=[
 async function canAdminMenu(section){
  const role=state.user?.role||'member';
  if(role==='owner'||role==='admin')return true;
- const access={dashboard:['finance','game_operator','support','products'],orders:['finance','game_operator','support'],payments:['finance'],commissions:['finance'],withdrawals:['finance'],reports:['finance'],games:['game_operator'],products:['products'],options:['products'],categories:['products'],stock:['products'],members:['support'],support:['support'],announcements:['support']};
+ const access={dashboard:['finance','game_operator','support','products'],orders:['finance','game_operator','support'],payments:['finance'],credits:['finance'],commissions:['finance'],withdrawals:['finance'],reports:['finance'],games:['game_operator'],products:['products'],options:['products'],categories:['products'],stock:['products'],members:['support'],support:['support'],announcements:['support']};
  return (access[section]||[]).includes(role);
 }
 async function renderAdminHome(app){
@@ -789,6 +848,7 @@ function renderAdminSection(app){
  const s=state.adminSection,d=state.adminData;
  const meta=adminMenu.find(x=>x[0]===s)||[s,'file',s,''];
  if(s==='settings'){state.settings=d;app.innerHTML=settingsPage(d);return}
+ if(s==='credits'){app.innerHTML=creditsAdminPage(d||{});return}
  if(s==='tiers'){app.innerHTML='<div class="page-head"><div><button class="link-btn" onclick="adminBack()">'+ico('back')+' กลับหน้าเมนู</button><h1 style="margin-top:9px">ระดับสมาชิก</h1><p>กำหนดยอดซื้อสะสม ส่วนลด และสิทธิประโยชน์</p></div><button class="btn btn-primary btn-sm" onclick="createAdminItem(\'tiers\')">'+ico('plus')+' เพิ่มระดับ</button></div>'+adminTable('tiers',Array.isArray(d)?d:[]);return}
  if(s==='emails'){app.innerHTML=emailAdminPage(Array.isArray(d)?d:[]);return}
  if(s==='notifications'){app.innerHTML=notificationAdminPage(Array.isArray(d)?d:[]);return}
