@@ -185,7 +185,7 @@ async function deliverEmail(env,to,subject,html) {
   if(env.EMAIL) {
     try {
       await env.EMAIL.send({
-        from:{address:"notifications@notify.mywebapp.website",name:APP_NAME},
+        from:{email:"notifications@notify.mywebapp.website",name:APP_NAME},
         to,subject,html,text:stripHtmlForEmail(html),
         replyTo:env.GMAIL_USER||undefined
       });
