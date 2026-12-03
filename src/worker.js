@@ -483,9 +483,10 @@ async function createOrder(req,env,user,ctx) {
       if(!choiceId) { if(group.required!==false) return fail(req,400); continue; }
       const choice=choices.find(x=>String(x.id)===choiceId);
       if(!choice) return fail(req,400);
-      const delta=Number(choice.price_delta??0);
-      if(!Number.isFinite(delta) || Math.abs(delta)>10000000) return fail(req,400);
-      optionExtra+=delta;
+      const publicDelta=Number(choice.price_delta??0);
+      const agentDelta=Number(choice.agent_price_delta??choice.price_delta??0);
+      if(!Number.isFinite(publicDelta) || Math.abs(publicDelta)>10000000 || !Number.isFinite(agentDelta) || Math.abs(agentDelta)>10000000) return fail(req,400);
+      optionExtra+=isLoggedInAgent?agentDelta:publicDelta;
       selectedLabels.push(String(group.title||"ตัวเลือกสินค้า")+": "+String(choice.label||""));
     }
     if(Object.keys(submitted).some(gid=>!knownGroups.has(String(gid)))) return fail(req,400);
