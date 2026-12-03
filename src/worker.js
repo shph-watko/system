@@ -448,6 +448,8 @@ async function orderDetail(env,orderId,customerView=false) {
 async function createOrder(req,env,user,ctx) {
   const b=await bodyJson(req), items=Array.isArray(b.items)?b.items:[];
   if(!items.length) return fail(req,400);
+  // Resolve the buyer's approved agent status before product pricing is calculated.
+  const loggedInAgent=await one(env,"SELECT id FROM agents WHERE user_id=? AND status='approved'",user.id);
   let subtotal=0; const resolved=[];
   for(const item of items) {
     const p=await one(env,"SELECT * FROM products WHERE id=? AND status='active'",String(item.productId||""));
@@ -522,7 +524,6 @@ async function createOrder(req,env,user,ctx) {
   const tierDiscount=Number(tier?.discount_percent||0)>0?subtotal*Number(tier.discount_percent)/100:0;
   discount=Math.min(subtotal,discount+tierDiscount);
   const ref=parseCookies(req.headers.get("Cookie")).orm_ref;
-  const loggedInAgent=await one(env,"SELECT id FROM agents WHERE user_id=? AND status='approved'",user.id);
   const refAgent=ref?await one(env,"SELECT id FROM agents WHERE code=? AND status='approved'",ref):null;
   const agent=loggedInAgent||refAgent;
   if(coupon?.agent_id && coupon.agent_id!==agent?.id) return fail(req,400);
