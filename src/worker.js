@@ -318,6 +318,7 @@ function discordWebhookUrl(env){
   let url; try{url=new URL(raw)}catch{return null}
   if(url.protocol!=='https:' || !['discord.com','discordapp.com'].includes(url.hostname) || !/^\/api\/webhooks\/\d+\/[^/]+$/.test(url.pathname)) return null;
   url.searchParams.set('wait','true');
+  url.searchParams.set('with_components','true');
   return url;
 }
 async function sendDiscordWebhook(env,payload){
@@ -330,22 +331,35 @@ async function sendDiscordWebhook(env,payload){
 }
 function notifyDiscordNewOrder(env,ctx,order){
   if(!env.DISCORD_WEBHOOK_URL) return;
-  const itemLines=(order.items||[]).slice(0,12).map(item=>'• '+String(item.p?.name||'สินค้า').slice(0,90)+(item.optionName?' · '+String(item.optionName).slice(0,100):'')+' × '+Number(item.qty||1)+' = ฿'+Number(item.amount||0).toFixed(2));
-  const itemText=itemLines.join('\n')||'ไม่มีรายละเอียดสินค้า';
+  const items=Array.isArray(order.items)?order.items:[];
+  const fields=[
+    {name:'ลูกค้า',value:String(order.user?.name||'สมาชิก').slice(0,150)+'\n'+String(order.user?.email||'').slice(0,180),inline:true},
+    {name:'ยอดรวม',value:'฿'+Number(order.total||0).toFixed(2),inline:true},
+    {name:'การชำระเงิน',value:order.paymentMethod==='credits'?'ชำระด้วยเครดิตแล้ว':'รอชำระผ่านพร้อมเพย์',inline:true}
+  ];
+  items.slice(0,8).forEach((item,index)=>{
+    const answers=Object.entries(item.entered||{})
+      .filter(([key,value])=>key!=='__labels' && value!==null && value!==undefined && String(value).trim()!=='')
+      .map(([key,value])=>String((item.fieldLabels||{})[key]||key)+': '+String(value).replace(/@/g,'@\u200b').slice(0,220));
+    const details=[
+      item.optionName?'ตัวเลือก: '+String(item.optionName):'',
+      'จำนวน: '+Number(item.qty||1)+' · ยอด: ฿'+Number(item.amount||0).toFixed(2),
+      answers.length?'ข้อมูลสำหรับดำเนินการ:\n'+answers.join('\n'):'ไม่มีข้อมูลเพิ่มเติมที่ลูกค้ากรอก'
+    ].filter(Boolean).join('\n');
+    fields.push({name:'สินค้า '+(index+1)+' · '+String(item.p?.name||'สินค้า').slice(0,180),value:details.slice(0,1024),inline:false});
+  });
+  if(items.length>8) fields.push({name:'รายการอื่น',value:'มีสินค้าอีก '+(items.length-8)+' รายการ · เปิดดูข้อมูลทั้งหมดในหน้าจัดการคำสั่งซื้อ',inline:false});
   const embed={
     title:'🛒 มีคำสั่งซื้อสินค้าใหม่',
     description:'เลขคำสั่งซื้อ **'+String(order.orderNo||'-')+'**',
     color:0x5B879E,
-    fields:[
-      {name:'ลูกค้า',value:String(order.user?.name||'สมาชิก').slice(0,150)+'\n'+String(order.user?.email||'').slice(0,180),inline:true},
-      {name:'ยอดรวม',value:'฿'+Number(order.total||0).toFixed(2),inline:true},
-      {name:'การชำระเงิน',value:order.paymentMethod==='credits'?'ชำระด้วยเครดิตแล้ว':'รอชำระผ่านพร้อมเพย์',inline:true},
-      {name:'รายการสินค้า',value:(itemText+(order.items?.length>12?'\nและสินค้าอื่น ๆ อีก '+(order.items.length-12)+' รายการ':'' )).slice(0,1024),inline:false}
-    ],
+    fields,
     footer:{text:'ORmorstore · แจ้งเตือนคำสั่งซื้อ'},
     timestamp:new Date().toISOString()
   };
-  ctx.waitUntil(sendDiscordWebhook(env,{username:'ORmorstore',content:'มีคำสั่งซื้อสินค้าใหม่ · '+String(order.orderNo||''),embeds:[embed]}).catch(error=>console.error('Discord order notification failed',String(error?.message||error).slice(0,300))));
+  const adminUrl='https://ormorstore.mywebapp.website/admin/orders/'+encodeURIComponent(String(order.id||''));
+  const components=order.id?[{type:1,components:[{type:2,style:5,label:'อัปเดทสถานะ',url:adminUrl}]}]:[];
+  ctx.waitUntil(sendDiscordWebhook(env,{username:'ORmorstore',content:'มีคำสั่งซื้อสินค้าใหม่ · '+String(order.orderNo||''),embeds:[embed],...(components.length?{components}:{})}).catch(error=>console.error('Discord order notification failed',String(error?.message||error).slice(0,300))));
 }
 function notify(env,ctx,userId,title,message,link,subject) {
   const job=(async()=>{
@@ -623,7 +637,7 @@ async function createOrder(req,env,user,ctx) {
     if(!Number(batch?.[0]?.meta?.changes||0)) return response(req,{error:"เครดิตคงเหลือไม่เพียงพอ กรุณาเติมเครดิตแล้วลองอีกครั้ง",code:"INSUFFICIENT_CREDITS"},400);
     const remaining=await one(env,"SELECT COALESCE(SUM(amount),0) balance FROM credit_transactions WHERE user_id=?",user.id);
     await audit(env,user,"create","order",oid,{order_no:orderNo,total,payment_method:"credits"});
-    notifyDiscordNewOrder(env,ctx,{orderNo,total,user,paymentMethod:"credits",items:resolved});
+    notifyDiscordNewOrder(env,ctx,{id:oid,orderNo,total,user,paymentMethod:"credits",items:resolved});
     notify(env,ctx,user.id,"ชำระคำสั่งซื้อด้วยเครดิตแล้ว","หักเครดิต "+total.toFixed(2)+" บาท สำหรับคำสั่งซื้อ "+orderNo+" · เครดิตคงเหลือ "+Number(remaining?.balance||0).toFixed(2)+" บาท","/credits","ชำระคำสั่งซื้อด้วยเครดิต");
     notify(env,ctx,null,"มีคำสั่งซื้อใหม่","เลขคำสั่งซื้อ "+orderNo+" · สมาชิก "+user.name+" ("+user.email+") · ชำระด้วยเครดิต "+total.toFixed(2)+" บาท","/admin/orders","คำสั่งซื้อใหม่");
     return response(req,{order:{id:oid,order_no:orderNo,total,status:"processing",expires_at:null},payment:{method:"credits"},credit_balance:Number(remaining?.balance||0)});
@@ -639,7 +653,7 @@ async function createOrder(req,env,user,ctx) {
   const promptpayId=String(env.PROMPTPAY_ID || pay.promptpay_id || "").replace(/\D/g,"");
   const payload=promptpayPayload(promptpayId,total,orderNo);
   await audit(env,user,"create","order",oid,{order_no:orderNo,total});
-  notifyDiscordNewOrder(env,ctx,{orderNo,total,user,paymentMethod:"promptpay",items:resolved});
+  notifyDiscordNewOrder(env,ctx,{id:oid,orderNo,total,user,paymentMethod:"promptpay",items:resolved});
   notify(env,ctx,null,"มีคำสั่งซื้อใหม่","เลขคำสั่งซื้อ "+orderNo+" · สมาชิก "+user.name+" ("+user.email+") · ยอดชำระ "+total.toFixed(2)+" บาท รอตรวจสอบการชำระเงิน","/admin/orders","คำสั่งซื้อใหม่");
   notify(env,ctx,user.id,"ยืนยันคำสั่งซื้อ "+orderNo,"ระบบได้รับคำสั่งซื้อของคุณแล้ว กรุณาชำระเงินและส่งหลักฐานในหน้ารายละเอียดคำสั่งซื้อ","/orders/"+oid,"ยืนยันคำสั่งซื้อ "+orderNo);
   return response(req,{order:{id:oid,order_no:orderNo,total,status:"pending_payment",expires_at:expiresAt},payment:{promptpay_payload:payload,account_name:pay.account_name||"",promptpay_id:promptpayId}});
@@ -722,7 +736,9 @@ async function adminAction(req,env,user,ctx,section,rest) {
     if(action==="approve_payment") {
       await run(env,"UPDATE payments SET status='approved',verified_by=?,verified_at=CURRENT_TIMESTAMP WHERE order_id=? AND status IN ('pending','rejected')",user.id,oid);
       await run(env,"UPDATE orders SET payment_status='paid',status='processing',updated_at=CURRENT_TIMESTAMP WHERE id=?",oid);
-      await notify(env,ctx,o.user_id,"ตรวจสอบการชำระเงินแล้ว","ร้านตรวจสอบการชำระเงินเรียบร้อย กำลังดำเนินการตามคำสั่งซื้อ","/orders/"+oid,"ชำระเงินเรียบร้อย");
+      const paymentNote=String(b.note||"").trim().slice(0,500);
+      if(paymentNote) await run(env,"INSERT INTO fulfillments(id,order_id,admin_id,kind,status,note,delivered_text) VALUES(?,?,?,?,?,?,?)",id(),oid,user.id,"manual","processing",paymentNote,"");
+      await notify(env,ctx,o.user_id,"ตรวจสอบการชำระเงินแล้ว","ร้านตรวจสอบการชำระเงินเรียบร้อย กำลังดำเนินการตามคำสั่งซื้อ"+(paymentNote?"\nหมายเหตุจากร้าน: "+paymentNote:""),"/orders/"+oid,"ชำระเงินเรียบร้อย");
     } else if(action==="reject_payment") {
       const why=String(b.reason||"กรุณาตรวจสอบและส่งสลิปใหม่").slice(0,300);
       await run(env,"UPDATE payments SET status='rejected',verified_by=?,verified_at=CURRENT_TIMESTAMP,rejection_reason=? WHERE order_id=? AND status='pending'",user.id,why,oid);
@@ -751,9 +767,10 @@ async function adminAction(req,env,user,ctx,section,rest) {
         }
       }
       const msg=action==="game_success"?"ทีมงานเติมเกมให้เรียบร้อยแล้ว":action==="email_success"?"ทีมงานดำเนินการเกี่ยวกับอีเมลเรียบร้อยแล้ว":action==="delivered"?"สินค้าของคุณพร้อมรับแล้ว":next[1];
-      await notify(env,ctx,o.user_id,next[1],msg,"/orders/"+oid,next[1]);
+      const customerNote=String(b.note||"").trim().slice(0,500);
+      await notify(env,ctx,o.user_id,next[1],msg+(customerNote?"\nหมายเหตุจากร้าน: "+customerNote:""),"/orders/"+oid,next[1]);
     }
-    await audit(env,user,"update","order",oid,{action});
+    await audit(env,user,"update","order",oid,{action,note:String(b.note||b.reason||"").slice(0,500)});
     return response(req,{success:true,order:await orderDetail(env,oid)});
   }
   if(section==="announcements") {
