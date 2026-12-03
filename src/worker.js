@@ -121,6 +121,7 @@ async function b64Utf8(s) {
 }
 async function smtpSend(env,to,subject,content) {
   if(!env.GMAIL_USER || !env.GMAIL_APP_PASSWORD) return "not_configured";
+  let stage="connect";
   const socket=connect({hostname:"smtp.gmail.com",port:465},{secureTransport:"on"});
   const reader=socket.readable.getReader(), writer=socket.writable.getWriter();
   let pending="";
@@ -128,34 +129,42 @@ async function smtpSend(env,to,subject,content) {
     const lines=[];
     while(true) {
       const part=await reader.read();
-      if(part.done) throw new Error("mail connection closed");
+      if(part.done) throw new Error("connection closed");
       pending+=dec.decode(part.value,{stream:true});
       let pos;
-      while((pos=pending.indexOf("\n"))>=0) {
-        const line=pending.slice(0,pos).replace(/\r$/,""); pending=pending.slice(pos+1); lines.push(line);
-        if(/^\d{3} /.test(line)) return lines.join("\n");
+      while((pos=pending.indexOf("\\n"))>=0) {
+        const line=pending.slice(0,pos).replace(/\\r$/,""); pending=pending.slice(pos+1); lines.push(line);
+        if(/^\\d{3} /.test(line)) return lines.join("\\n");
       }
     }
   }
-  async function command(s) { await writer.write(enc.encode(s+"\r\n")); const reply=await readReply(); if(!/^[23]\d\d[ -]/.test(reply.split("\n").slice(-1)[0])) throw new Error("mail rejected"); return reply; }
+  async function command(s,label) {
+    stage=label;
+    await writer.write(enc.encode(s+"\\r\\n"));
+    const reply=await readReply(),last=reply.split("\\n").slice(-1)[0];
+    if(!/^[23]\\d\\d[ -]/.test(last)) throw new Error(label+": "+String(last).slice(0,180));
+    return reply;
+  }
   try {
-    await readReply();
-    await command("EHLO ormorstore.app");
-    await command("AUTH LOGIN");
-    await command(await b64Utf8(env.GMAIL_USER));
-    await command(await b64Utf8(String(env.GMAIL_APP_PASSWORD).replace(/\s/g,"")));
-    await command("MAIL FROM:<"+env.GMAIL_USER+">");
-    await command("RCPT TO:<"+String(to).replace(/[<>\r\n]/g,"")+">");
-    await command("DATA");
+    stage="server greeting"; const greeting=await readReply();
+    if(!/^220[ -]/m.test(greeting)) throw new Error("server greeting rejected: "+greeting.slice(0,160));
+    await command("EHLO ormorstore.app","EHLO");
+    await command("AUTH LOGIN","SMTP authentication start");
+    await command(await b64Utf8(env.GMAIL_USER),"SMTP username authentication");
+    await command(await b64Utf8(String(env.GMAIL_APP_PASSWORD).replace(/\\s/g,"")),"SMTP app-password authentication");
+    await command("MAIL FROM:<"+env.GMAIL_USER+">","sender verification");
+    await command("RCPT TO:<"+String(to).replace(/[<>\\r\\n]/g,"")+">","recipient verification");
+    await command("DATA","message submission");
     const subj="=?UTF-8?B?"+await b64Utf8(subject)+"?=";
-    const body=await b64Utf8(content);
-    const folded=body.match(/.{1,76}/g)?.join("\r\n")||"";
-    const msg="From: "+APP_NAME+" <"+env.GMAIL_USER+">\r\nTo: "+to+"\r\nSubject: "+subj+"\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"+folded+"\r\n.";
-    await writer.write(enc.encode(msg+"\r\n"));
-    const reply=await readReply();
-    if(!/^250 /.test(reply.split("\n").slice(-1)[0])) throw new Error("mail delivery failed");
-    await command("QUIT");
+    const body=await b64Utf8(content),folded=body.match(/.{1,76}/g)?.join("\\r\\n")||"";
+    const msg="From: "+APP_NAME+" <"+env.GMAIL_USER+">\\r\\nTo: "+to+"\\r\\nSubject: "+subj+"\\r\\nMIME-Version: 1.0\\r\\nContent-Type: text/html; charset=UTF-8\\r\\nContent-Transfer-Encoding: base64\\r\\n\\r\\n"+folded+"\\r\\n.";
+    stage="message acceptance"; await writer.write(enc.encode(msg+"\\r\\n"));
+    const reply=await readReply(),last=reply.split("\\n").slice(-1)[0];
+    if(!/^250 /.test(last)) throw new Error("message not accepted: "+String(last).slice(0,180));
+    try { await command("QUIT","SMTP disconnect"); } catch {}
     return "sent";
+  } catch(error) {
+    throw new Error("Gmail SMTP / "+stage+": "+String(error?.message||error).slice(0,220));
   } finally {
     try { await writer.close(); } catch {}
     try { await socket.close(); } catch {}
@@ -164,19 +173,34 @@ async function smtpSend(env,to,subject,content) {
 function mailHtml(title,message,orderNo) {
   return '<div style="font-family:Arial,sans-serif;background:#f1f7fa;padding:28px;color:#31475a"><div style="max-width:560px;margin:auto;background:#fffdf7;border-radius:20px;padding:30px"><div style="font-weight:800;color:#5f879f;font-size:21px">ORmorstore</div><h2 style="color:#39576e">'+String(title).replace(/[<>]/g,"")+'</h2><p style="line-height:1.8">'+String(message).replace(/[<>]/g,"")+'</p>'+(orderNo?'<p style="padding:12px;background:#edf5f8;border-radius:10px">เลขคำสั่งซื้อ: <b>'+orderNo+'</b></p>':'')+'<p style="color:#8397a5;font-size:12px">ขอบคุณที่ใช้บริการ ORmorstore</p></div></div>';
 }
+function stripHtmlForEmail(value){return String(value||"").replace(/<\\/p>/gi,"\\n").replace(/<br\\s*\\/?\s*>/gi,"\\n").replace(/<[^>]+>/g," ").replace(/&nbsp;/g," ").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/\\s{3,}/g,"\\n\\n").trim()}
+async function deliverEmail(env,to,subject,html) {
+  const errors=[];
+  if(env.EMAIL) {
+    try {
+      await env.EMAIL.send({from:{address:"notifications@notify.mywebapp.website",name:APP_NAME},to,subject,html,text:stripHtmlForEmail(html),replyTo:env.GMAIL_USER||undefined});
+      return {status:"sent",provider:"cloudflare_email",error:""};
+    } catch(error) { errors.push("Cloudflare Email: "+String(error?.code||"")+" "+String(error?.message||error).slice(0,180)); }
+  }
+  if(env.GMAIL_USER&&env.GMAIL_APP_PASSWORD) {
+    try { return {status:await smtpSend(env,to,subject,html),provider:"gmail_smtp",error:""}; }
+    catch(error) { errors.push(String(error?.message||error).slice(0,260)); }
+  }
+  if(!env.EMAIL&&!env.GMAIL_USER&&!env.GMAIL_APP_PASSWORD) return {status:"not_configured",provider:"none",error:"ยังไม่ได้ตั้งค่าผู้ส่งอีเมล"};
+  return {status:"failed",provider:"none",error:errors.join(" | ").slice(0,500)||"ไม่สามารถส่งอีเมลได้"};
+}
 function sendMailLater(env,ctx,to,subject,message,orderNo,userId) {
   if(!to) return;
   ctx.waitUntil((async()=>{
-    let status="failed", mailSubject=subject;
+    let result={status:"failed",error:"ไม่ทราบสาเหตุ"},mailSubject=subject;
     try {
       const row=await one(env,"SELECT value_json FROM settings WHERE key='email_templates'");
       const t=jsonParse(row?.value_json,{});
-      mailSubject=String(t.subject||"{{subject}}").replace(/\{\{subject\}\}/g,subject).slice(0,180);
-      const content=String(t.body||"{{message}}").replace(/\{\{subject\}\}/g,subject).replace(/\{\{message\}\}/g,message).replace(/\{\{order_no\}\}/g,orderNo||"");
-      status=await smtpSend(env,to,mailSubject,mailHtml(subject,content,orderNo));
-    }
-    catch { status="failed"; }
-    try { await run(env,"INSERT INTO email_logs(id,to_email,subject,status,error) VALUES(?,?,?,?,?)",id(),to,mailSubject,status,status==="failed"?"ส่งอีเมลไม่สำเร็จ":""); } catch {}
+      mailSubject=String(t.subject||"{{subject}}").replace(/\\{\\{subject\\}\\}/g,subject).slice(0,180);
+      const content=String(t.body||"{{message}}").replace(/\\{\\{subject\\}\\}/g,subject).replace(/\\{\\{message\\}\\}/g,message).replace(/\\{\\{order_no\\}\\}/g,orderNo||"");
+      result=await deliverEmail(env,to,mailSubject,mailHtml(subject,content,orderNo));
+    } catch(error) { result={status:"failed",error:String(error?.message||error).slice(0,500)}; }
+    try { await run(env,"INSERT INTO email_logs(id,to_email,subject,status,error) VALUES(?,?,?,?,?)",id(),to,mailSubject,result.status,result.error||""); } catch {}
   })());
 }
 function bytesToB64Url(bytes) {
@@ -524,9 +548,11 @@ async function createOrder(req,env,user,ctx) {
   const tier=await one(env,"SELECT * FROM tiers WHERE min_spend<=? ORDER BY min_spend DESC LIMIT 1",Number(user.lifetime_spend||0));
   const tierDiscount=Number(tier?.discount_percent||0)>0?subtotal*Number(tier.discount_percent)/100:0;
   discount=Math.min(subtotal,discount+tierDiscount);
-  const ref=parseCookies(req.headers.get("Cookie")).orm_ref;
-  const refAgent=ref?await one(env,"SELECT id FROM agents WHERE code=? AND status='approved'",ref):null;
-  const agent=loggedInAgent||refAgent;
+  const cookieRef=parseCookies(req.headers.get("Cookie")).orm_ref;
+  const submittedRef=String(b.referral_code||"").trim().toUpperCase().slice(0,40);
+  const ref=cookieRef||submittedRef;
+  const refAgent=ref?await one(env,"SELECT id,user_id FROM agents WHERE code=? AND status='approved'",ref):null;
+  const agent=loggedInAgent||(refAgent&&refAgent.user_id!==user.id?refAgent:null);
   if(coupon?.agent_id && coupon.agent_id!==agent?.id) return fail(req,400);
   const oid=id(), orderNo="OR"+new Date().toISOString().slice(2,10).replace(/-/g,"")+rand(3).toUpperCase();
   const total=Math.max(0,Math.round((subtotal-discount)*100)/100);
@@ -654,7 +680,7 @@ async function adminAction(req,env,user,ctx,section,rest) {
           const weighted=lines.reduce((sum,x)=>sum+Number(x.amount||0)*(Number(x.commission_rate||0)>0?Number(x.commission_rate):Number(a?.commission_rate||0))/100,0);
           const rate=configured?0:Number(a?.commission_rate||0), fixed=Number(a?.commission_fixed||0);
           const amount=Math.round(((configured?weighted:base*rate/100)+fixed)*100)/100;
-          if(amount>0) await run(env,"INSERT OR IGNORE INTO commissions(id,agent_id,order_id,amount,rate,status) VALUES(?,?,?,?,?,'available')",id(),o.agent_id,oid,amount,rate);
+          if(amount>0) { const created=await run(env,"INSERT OR IGNORE INTO commissions(id,agent_id,order_id,amount,rate,status) VALUES(?,?,?,?,?,'available')",id(),o.agent_id,oid,amount,rate); if(Number(created?.meta?.changes||0)>0) { const owner=await one(env,"SELECT user_id FROM agents WHERE id=?",o.agent_id); if(owner?.user_id) notify(env,ctx,owner.user_id,"ได้รับค่าคอมมิชชันแล้ว","คำสั่งซื้อ "+o.order_no+" ดำเนินการสำเร็จแล้ว คุณได้รับค่าคอมมิชชัน "+amount.toFixed(2)+" บาท ตรวจสอบประวัติได้ที่ระบบตัวแทน","/agent","ได้รับค่าคอมมิชชันจากคำสั่งซื้อ"); } }
         }
       }
       const msg=action==="game_success"?"ทีมงานเติมเกมให้เรียบร้อยแล้ว":action==="email_success"?"ทีมงานดำเนินการเกี่ยวกับอีเมลเรียบร้อยแล้ว":action==="delivered"?"สินค้าของคุณพร้อมรับแล้ว":next[1];
@@ -787,10 +813,9 @@ async function adminAction(req,env,user,ctx,section,rest) {
     if(!isOwner(user,env)) return fail(req,403);
     const b=await bodyJson(req), to=String(b.to||user.email||"").trim(), subject=String(b.subject||"ทดสอบอีเมล ORmorstore").slice(0,180), message=String(b.message||"นี่คือข้อความทดสอบการส่งอีเมลจาก ORmorstore").slice(0,2000);
     if(!to.includes("@")) return fail(req,400);
-    let status="failed";
-    try { status=await smtpSend(env,to,subject,mailHtml(subject,message,"")); } catch {}
-    await run(env,"INSERT INTO email_logs(id,to_email,subject,status,error) VALUES(?,?,?,?,?)",id(),to,subject,status,status==="failed"?"ส่งอีเมลไม่สำเร็จ":"");
-    return response(req,{success:status==="sent",message:status==="sent"?"ส่งอีเมลทดสอบแล้ว":"เกิดข้อผิดพลาด ไม่สามารถทำรายการได้"});
+    const result=await deliverEmail(env,to,subject,mailHtml(subject,message,""));
+    await run(env,"INSERT INTO email_logs(id,to_email,subject,status,error) VALUES(?,?,?,?,?)",id(),to,subject,result.status,result.error||"");
+    return response(req,{success:result.status==="sent",status:result.status,error:result.error||"",message:result.status==="sent"?"ส่งอีเมลทดสอบแล้ว":(result.error||"ส่งอีเมลไม่สำเร็จ")});
   }
   if(section==="notifications" && req.method==="POST") {
     const b=await bodyJson(req), title=String(b.title||"").trim(), message=String(b.message||"").trim(), target=String(b.target||"all");
