@@ -57,7 +57,7 @@ function isOwner(user,env) { return !!user && (user.role==="owner" || user.role=
 function isStaff(user,env) { return !!user && (["owner","admin","finance","game_operator","support","products"].includes(user.role) || isOwner(user,env)); }
 function can(user,section,env) {
   if (isOwner(user,env) || user?.role==="admin") return true;
-  const map={dashboard:["finance","game_operator","support","products"],payments:["finance"],withdrawals:["finance"],commissions:["finance"],reports:["finance"],games:["game_operator"],orders:["game_operator","support","finance"],members:["support"],support:["support"],products:["products"],options:["products"],stock:["products"],categories:["products"],announcements:["support"],files:["products","support"]};
+  const map={dashboard:["finance","game_operator","support","products"],payments:["finance"],credits:["finance"],withdrawals:["finance"],commissions:["finance"],reports:["finance"],games:["game_operator"],orders:["game_operator","support","finance"],members:["support"],support:["support"],products:["products"],options:["products"],stock:["products"],categories:["products"],announcements:["support"],files:["products","support"]};
   return (map[section]||[]).includes(user?.role);
 }
 async function currentUser(req,env) {
@@ -532,9 +532,28 @@ async function createOrder(req,env,user,ctx) {
   const total=Math.max(0,Math.round((subtotal-discount)*100)/100);
   const payment=await one(env,"SELECT value_json FROM settings WHERE key='payment'");
   const pay=jsonParse(payment?.value_json,{});
+  if(b.payment_method==="credits") {
+    const current=await one(env,"SELECT COALESCE(SUM(amount),0) balance FROM credit_transactions WHERE user_id=?",user.id);
+    if(Number(current?.balance||0)<total) return response(req,{error:"เครดิตคงเหลือไม่เพียงพอ กรุณาเติมเครดิตหรือเลือกชำระผ่านพร้อมเพย์",code:"INSUFFICIENT_CREDITS",balance:Number(current?.balance||0),required:total},400);
+    const note=String(b.note||"").slice(0,500), statements=[];
+    statements.push(env.DB.prepare("INSERT INTO credit_transactions(id,user_id,amount,balance_after,type,reference_type,reference_id,description,created_by) SELECT ?,?,?,COALESCE((SELECT SUM(amount) FROM credit_transactions WHERE user_id=?),0)-?,'purchase','order',?,?,NULL WHERE COALESCE((SELECT SUM(amount) FROM credit_transactions WHERE user_id=?),0)>=? AND NOT EXISTS(SELECT 1 FROM credit_transactions WHERE reference_type='order' AND reference_id=?)").bind(id(),user.id,-total,user.id,total,oid,"ชำระคำสั่งซื้อ "+orderNo,user.id,total,oid));
+    statements.push(env.DB.prepare("INSERT INTO orders(id,order_no,user_id,subtotal,discount,total,status,payment_status,payment_method,agent_id,coupon_id,customer_note,expires_at) SELECT ?,?,?,?,?,?,'processing','paid','credits',?,?,?,?,NULL WHERE EXISTS(SELECT 1 FROM credit_transactions WHERE reference_type='order' AND reference_id=?)").bind(oid,orderNo,user.id,subtotal,discount,total,agent?.id||null,coupon?.id||null,note,oid));
+    for(const r of resolved) statements.push(env.DB.prepare("INSERT INTO order_items(id,order_id,product_id,name,option_name,qty,unit_price,amount,fields_json,option_id) SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=?)").bind(id(),oid,r.p.id,r.p.name,r.optionName,r.qty,r.unit,r.amount,JSON.stringify({...r.entered,__labels:r.fieldLabels}),r.optionId,oid));
+    if(coupon) {
+      statements.push(env.DB.prepare("UPDATE coupons SET used_count=used_count+1 WHERE id=? AND EXISTS(SELECT 1 FROM orders WHERE id=?)").bind(coupon.id,oid));
+      statements.push(env.DB.prepare("INSERT INTO coupon_uses(id,coupon_id,user_id,order_id) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=?)").bind(id(),coupon.id,user.id,oid,oid));
+    }
+    const batch=await env.DB.batch(statements);
+    if(!Number(batch?.[0]?.meta?.changes||0)) return response(req,{error:"เครดิตคงเหลือไม่เพียงพอ กรุณาเติมเครดิตแล้วลองอีกครั้ง",code:"INSUFFICIENT_CREDITS"},400);
+    const remaining=await one(env,"SELECT COALESCE(SUM(amount),0) balance FROM credit_transactions WHERE user_id=?",user.id);
+    await audit(env,user,"create","order",oid,{order_no:orderNo,total,payment_method:"credits"});
+    notify(env,ctx,user.id,"ชำระคำสั่งซื้อด้วยเครดิตแล้ว","หักเครดิต "+total.toFixed(2)+" บาท สำหรับคำสั่งซื้อ "+orderNo+" · เครดิตคงเหลือ "+Number(remaining?.balance||0).toFixed(2)+" บาท","/credits","ชำระคำสั่งซื้อด้วยเครดิต");
+    notify(env,ctx,null,"มีคำสั่งซื้อใหม่","เลขคำสั่งซื้อ "+orderNo+" · สมาชิก "+user.name+" ("+user.email+") · ชำระด้วยเครดิต "+total.toFixed(2)+" บาท","/admin/orders","คำสั่งซื้อใหม่");
+    return response(req,{order:{id:oid,order_no:orderNo,total,status:"processing",expires_at:null},payment:{method:"credits"},credit_balance:Number(remaining?.balance||0)});
+  }
   const expiryMinutes=Math.max(5,Math.min(1440,Number(pay.expiry_minutes||30)));
   const expiresAt=new Date(Date.now()+expiryMinutes*60000).toISOString();
-  await run(env,"INSERT INTO orders(id,order_no,user_id,subtotal,discount,total,status,payment_status,agent_id,coupon_id,customer_note,expires_at) VALUES(?,?,?,?,?,?,'pending_payment','unpaid',?,?,?,?)",oid,orderNo,user.id,subtotal,discount,total,agent?.id||null,coupon?.id||null,String(b.note||"").slice(0,500),expiresAt);
+  await run(env,"INSERT INTO orders(id,order_no,user_id,subtotal,discount,total,status,payment_status,agent_id,coupon_id,customer_note,expires_at) VALUES(?,?,?,?,?, ?,'pending_payment','unpaid',?,?,?,?)",oid,orderNo,user.id,subtotal,discount,total,agent?.id||null,coupon?.id||null,String(b.note||"").slice(0,500),expiresAt);
   for(const r of resolved) await run(env,"INSERT INTO order_items(id,order_id,product_id,name,option_name,qty,unit_price,amount,fields_json,option_id) VALUES(?,?,?,?,?,?,?,?,?,?)",id(),oid,r.p.id,r.p.name,r.optionName,r.qty,r.unit,r.amount,JSON.stringify({...r.entered,__labels:r.fieldLabels}),r.optionId);
   if(coupon) {
     await run(env,"UPDATE coupons SET used_count=used_count+1 WHERE id=?",coupon.id);
@@ -549,6 +568,48 @@ async function createOrder(req,env,user,ctx) {
 }
 async function adminAction(req,env,user,ctx,section,rest) {
   if(!can(user,section,env)) return fail(req,403);
+  if(section==="credits" && rest[0]==="grant" && req.method==="POST") {
+    const b=await bodyJson(req),email=String(b.email||"").trim().toLowerCase(),amount=Math.round(Number(b.amount||0)*100)/100;
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return response(req,{error:"กรุณากรอกอีเมลสมาชิกให้ถูกต้อง"},400);
+    if(!Number.isFinite(amount)||amount<=0||amount>500000) return response(req,{error:"จำนวนเครดิตต้องมากกว่า 0 และไม่เกิน 500,000 บาท"},400);
+    const target=await one(env,"SELECT id,name,email FROM users WHERE lower(email)=? AND status='active'",email);
+    if(!target) return response(req,{error:"ไม่พบสมาชิกจากอีเมลนี้ หรือบัญชีถูกระงับ"},404);
+    const txId=id(),description=String(b.note||"แอดมินเพิ่มเครดิตให้สมาชิก").trim().slice(0,240)||"แอดมินเพิ่มเครดิตให้สมาชิก";
+    const inserted=await run(env,"INSERT INTO credit_transactions(id,user_id,amount,balance_after,type,reference_type,reference_id,description,created_by) SELECT ?,?,?,COALESCE((SELECT SUM(amount) FROM credit_transactions WHERE user_id=?),0)+?,'admin_credit','admin_grant',?,?,? WHERE NOT EXISTS(SELECT 1 FROM credit_transactions WHERE reference_type='admin_grant' AND reference_id=?)",txId,target.id,amount,target.id,amount,txId,description,user.id,txId);
+    if(!Number(inserted?.meta?.changes||0)) return response(req,{error:"ไม่สามารถเพิ่มเครดิตได้ กรุณาลองใหม่"},409);
+    const balance=await one(env,"SELECT COALESCE(SUM(amount),0) balance FROM credit_transactions WHERE user_id=?",target.id);
+    await audit(env,user,"credit_grant","user",target.id,{email:target.email,amount,note:description,balance:Number(balance?.balance||0)});
+    notify(env,ctx,target.id,"ได้รับเครดิตจาก ORmorstore","แอดมินเพิ่มเครดิตให้คุณ "+amount.toFixed(2)+" บาท · "+description+" · เครดิตคงเหลือ "+Number(balance?.balance||0).toFixed(2)+" บาท","/credits","ORmorstore เพิ่มเครดิตให้คุณแล้ว");
+    return response(req,{success:true,user:{id:target.id,name:target.name,email:target.email},amount,balance:Number(balance?.balance||0)});
+  }
+  if(section==="credits" && rest[0]==="topups" && rest[1] && req.method==="PATCH") {
+    const topup=await one(env,"SELECT * FROM credit_topups WHERE id=?",rest[1]);
+    if(!topup) return fail(req,404);
+    const b=await bodyJson(req),action=String(b.action||"");
+    if(action==="approve") {
+      if(topup.status==="approved") return response(req,{success:true,already_approved:true});
+      if(topup.status!=="pending_review") return response(req,{error:"รายการนี้ยังไม่อยู่ในสถานะรอตรวจสอบ"},400);
+      const description="เติมเครดิตผ่านพร้อมเพย์ "+topup.topup_no;
+      const results=await env.DB.batch([
+        env.DB.prepare("INSERT INTO credit_transactions(id,user_id,amount,balance_after,type,reference_type,reference_id,description,created_by) SELECT ?,t.user_id,t.amount,COALESCE((SELECT SUM(amount) FROM credit_transactions WHERE user_id=t.user_id),0)+t.amount,'topup','credit_topup',t.id,?,? FROM credit_topups t WHERE t.id=? AND t.status='pending_review' AND NOT EXISTS(SELECT 1 FROM credit_transactions WHERE reference_type='credit_topup' AND reference_id=t.id)").bind(id(),description,user.id,topup.id),
+        env.DB.prepare("UPDATE credit_topups SET status='approved',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending_review' AND EXISTS(SELECT 1 FROM credit_transactions WHERE reference_type='credit_topup' AND reference_id=?)").bind(user.id,topup.id,topup.id)
+      ]);
+      if(!Number(results?.[0]?.meta?.changes||0)) return response(req,{error:"อนุมัติรายการนี้แล้ว หรือสถานะรายการเปลี่ยนไป"},409);
+      const balance=await one(env,"SELECT COALESCE(SUM(amount),0) balance FROM credit_transactions WHERE user_id=?",topup.user_id);
+      await audit(env,user,"credit_topup_approve","credit_topup",topup.id,{amount:topup.amount,user_id:topup.user_id});
+      notify(env,ctx,topup.user_id,"เติมเครดิตสำเร็จ","ระบบเพิ่มเครดิต "+Number(topup.amount).toFixed(2)+" บาทเข้ากระเป๋าของคุณแล้ว · เครดิตคงเหลือ "+Number(balance?.balance||0).toFixed(2)+" บาท","/credits","เติมเครดิตสำเร็จ");
+      return response(req,{success:true,balance:Number(balance?.balance||0)});
+    }
+    if(action==="reject") {
+      const reason=String(b.reason||"หลักฐานการชำระเงินไม่ถูกต้อง กรุณาติดต่อร้านค้า").slice(0,300);
+      const changed=await run(env,"UPDATE credit_topups SET status='rejected',rejection_reason=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending_review'",reason,user.id,topup.id);
+      if(!Number(changed?.meta?.changes||0)) return response(req,{error:"รายการนี้ไม่อยู่ในสถานะรอตรวจสอบ"},409);
+      await audit(env,user,"credit_topup_reject","credit_topup",topup.id,{reason});
+      notify(env,ctx,topup.user_id,"รายการเติมเครดิตไม่ผ่านการตรวจสอบ",reason+" · รายการ "+topup.topup_no,"/credits","ผลการตรวจสอบการเติมเครดิต");
+      return response(req,{success:true});
+    }
+    return fail(req,400);
+  }
   if(section==="options") {
     if(req.method==="DELETE" && rest[0]) { await run(env,"DELETE FROM product_options WHERE id=?",rest[0]); await audit(env,user,"delete","product_option",rest[0],{}); return response(req,{success:true}); }
     const b=await bodyJson(req);
@@ -781,6 +842,12 @@ async function adminGet(req,env,user,section) {
       const payments=await all(env,"SELECT p.*,o.order_no,u.name customer_name FROM payments p JOIN orders o ON o.id=p.order_id JOIN users u ON u.id=o.user_id WHERE p.status='pending' ORDER BY p.created_at DESC LIMIT 6");
       return response(req,{stats,latest,payments});
     }
+    case "credits": {
+      const topups=await all(env,"SELECT t.*,u.name customer_name,u.email customer_email FROM credit_topups t JOIN users u ON u.id=t.user_id ORDER BY CASE WHEN t.status='pending_review' THEN 0 ELSE 1 END,t.created_at DESC LIMIT 150");
+      const recent=await all(env,"SELECT c.*,u.name customer_name,u.email customer_email FROM credit_transactions c JOIN users u ON u.id=c.user_id ORDER BY c.created_at DESC LIMIT 100");
+      const stats=await one(env,"SELECT (SELECT COUNT(*) FROM credit_topups WHERE status='pending_review') pending_review,(SELECT COUNT(*) FROM credit_transactions WHERE type='admin_credit') admin_grants,(SELECT COALESCE(SUM(amount),0) FROM credit_transactions) net_credits");
+      return response(req,{topups,recent,stats});
+    }
     case "orders": rows=await all(env,"SELECT o.*,u.name customer_name,u.email customer_email FROM orders o JOIN users u ON u.id=o.user_id ORDER BY o.created_at DESC LIMIT 300"); break;
     case "payments": rows=await all(env,"SELECT p.*,o.order_no,o.total,u.name customer_name,u.email FROM payments p JOIN orders o ON o.id=p.order_id JOIN users u ON u.id=o.user_id ORDER BY p.created_at DESC LIMIT 300"); break;
     case "products": rows=await all(env,"SELECT p.*,c.name category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.created_at DESC"); break;
@@ -906,6 +973,46 @@ async function api(req,env,ctx) {
     return r;
   }
   const user=await currentUser(req,env);
+  if(path==="/api/credits" && method==="GET") {
+    if(!user) return fail(req,401);
+    const balance=await one(env,"SELECT COALESCE(SUM(amount),0) balance FROM credit_transactions WHERE user_id=?",user.id);
+    const transactions=await all(env,"SELECT id,amount,balance_after,type,description,created_at FROM credit_transactions WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT 100",user.id);
+    const topups=await all(env,"SELECT id,topup_no,amount,status,slip_name,rejection_reason,expires_at,created_at FROM credit_topups WHERE user_id=? ORDER BY created_at DESC LIMIT 30",user.id);
+    return response(req,{balance:Number(balance?.balance||0),transactions,topups});
+  }
+  if(path==="/api/credits/topups" && method==="POST") {
+    if(!user) return fail(req,401);
+    const b=await bodyJson(req),amount=Math.round(Number(b.amount||0)*100)/100;
+    if(!Number.isFinite(amount)||amount<=0||amount>100000) return response(req,{error:"จำนวนเงินต้องมากกว่า 0 และไม่เกิน 100,000 บาท"},400);
+    const setting=await one(env,"SELECT value_json FROM settings WHERE key='payment'");
+    const pay=jsonParse(setting?.value_json,{});
+    const promptpayId=String(env.PROMPTPAY_ID||pay.promptpay_id||"").replace(/\D/g,"");
+    const topupId=id(),topupNo="CR"+new Date().toISOString().slice(2,10).replace(/-/g,"")+rand(3).toUpperCase();
+    const payload=promptpayPayload(promptpayId,amount,topupNo);
+    if(!payload) return response(req,{error:"ร้านค้ายังไม่ได้ตั้งค่าหมายเลขพร้อมเพย์ กรุณาติดต่อร้านค้า"},503);
+    const expiryMinutes=Math.max(5,Math.min(1440,Number(pay.expiry_minutes||30)));
+    const expiresAt=new Date(Date.now()+expiryMinutes*60000).toISOString();
+    await run(env,"INSERT INTO credit_topups(id,topup_no,user_id,amount,status,expires_at) VALUES(?,?,?, ?,'pending_payment',?)",topupId,topupNo,user.id,amount,expiresAt);
+    return response(req,{topup:{id:topupId,topup_no:topupNo,amount,status:"pending_payment",expires_at:expiresAt},payment:{promptpay_payload:payload,account_name:pay.account_name||"",promptpay_id:promptpayId}});
+  }
+  if(path.startsWith("/api/credits/topups/") && path.endsWith("/slip") && method==="POST") {
+    if(!user) return fail(req,401);
+    const topupId=path.split("/")[4],topup=await one(env,"SELECT * FROM credit_topups WHERE id=? AND user_id=?",topupId,user.id);
+    if(!topup||topup.status!=="pending_payment") return response(req,{error:"ไม่พบรายการเติมเครดิตที่รอชำระเงิน หรือรายการนี้ส่งหลักฐานแล้ว"},404);
+    if(topup.expires_at&&Date.parse(topup.expires_at)<Date.now()) {
+      await run(env,"UPDATE credit_topups SET status='expired',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending_payment'",topupId);
+      return response(req,{error:"รายการเติมเครดิตหมดเวลาชำระเงินแล้ว กรุณาสร้างรายการใหม่"},400);
+    }
+    try {
+      const form=await req.formData(),file=form.get("file");if(!file)return fail(req,400);
+      const uploaded=await upload(env,file,user);
+      const changed=await run(env,"UPDATE credit_topups SET status='pending_review',slip_key=?,slip_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='pending_payment'",uploaded.id,file.name,topupId,user.id);
+      if(!Number(changed?.meta?.changes||0)) return fail(req,409);
+      await audit(env,user,"upload_slip","credit_topup",topupId,{file:uploaded.name,amount:topup.amount});
+      notify(env,ctx,null,"มีรายการเติมเครดิตรอตรวจสอบ","สมาชิก "+user.name+" ("+user.email+") แจ้งเติมเครดิต "+Number(topup.amount).toFixed(2)+" บาท · "+topup.topup_no,"/admin/credits","รายการเติมเครดิตใหม่");
+      return response(req,{success:true});
+    } catch { return fail(req,400); }
+  }
   if(path==="/api/push/status" && method==="GET") {
     if(!user) return fail(req,401);
     const count=await one(env,"SELECT COUNT(*) AS count FROM push_subscriptions WHERE user_id=?",user.id);
@@ -1051,6 +1158,13 @@ async function api(req,env,ctx) {
     if(!isStaff(user,env)) return fail(req,403);
     const parts=path.slice("/api/admin/".length).split("/");
     const section=parts.shift();
+    if(section==="credits" && parts[0]==="search" && method==="GET") {
+      if(!can(user,"credits",env)) return fail(req,403);
+      const q=String(url.searchParams.get("q")||"").trim().slice(0,100);
+      if(q.length<2) return response(req,[]);
+      const matches=await all(env,"SELECT id,name,email,role FROM users WHERE status='active' AND (lower(email) LIKE '%'||lower(?)||'%' OR lower(name) LIKE '%'||lower(?)||'%') ORDER BY CASE WHEN lower(email)=lower(?) THEN 0 ELSE 1 END,name LIMIT 10",q,q,q);
+      return response(req,matches);
+    }
     if(section==="support" && parts[0] && method==="GET") {
       if(!can(user,"support",env)) return fail(req,403);
       const ticket=await one(env,"SELECT t.*,u.name customer_name,u.email FROM support_tickets t JOIN users u ON u.id=t.user_id WHERE t.id=?",parts[0]);
