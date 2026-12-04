@@ -646,7 +646,7 @@ async function requestCreditTopup(){
  try{
   const r=await api('/api/credits/topups',{method:'POST',body:{amount}}),t=r.topup,p=r.payment;
   const body='<div style="text-align:center"><div class="pill">'+esc(t.topup_no)+'</div><h2 style="margin:12px 0 4px">เติมเครดิต '+money(t.amount)+'</h2><div class="small muted">กรุณาโอนเงินภายใน <b id="paymentCountdown">กำลังคำนวณเวลา</b></div><div class="qr-box" id="creditTopupQr">'+(p.promptpay_payload?'':'<span class="muted small">ไม่พบข้อมูลพร้อมเพย์</span>')+'</div><div class="small muted">'+(p.account_name?'ชื่อบัญชี '+esc(p.account_name):'')+'</div><div class="small muted">พร้อมเพย์ '+esc(p.promptpay_id||'')+'</div><div class="divider"></div><div style="text-align:left">'+creditPaymentMethodsHtml()+'</div><div class="divider"></div><div class="field" style="text-align:left"><label>แนบสลิปการโอนเงิน</label><input id="creditTopupSlip" type="file" accept="image/*,.pdf"></div><button class="btn btn-primary btn-block" onclick="uploadCreditTopupSlip(\''+t.id+'\')">ส่งหลักฐานการเติมเครดิต</button><p class="small muted">เครดิตจะเข้ากระเป๋าหลังแอดมินตรวจสอบการชำระเงินแล้ว</p></div>';
-  openModal('ชำระเงินเพื่อเติมเครดิต',body,'<button class="btn btn-soft" onclick="closeModal();go(\\'credits\\')">ปิด</button>');
+  openModal('ชำระเงินเพื่อเติมเครดิต',body,'<button class="btn btn-soft" onclick="closeModal();go(\'credits\')">ปิด</button>');
   startPaymentCountdown(t.expires_at);if(p.promptpay_payload&&window.QRCode)setTimeout(()=>new QRCode($('#creditTopupQr'),{text:p.promptpay_payload,width:180,height:180,colorDark:'#34566d',colorLight:'#ffffff'}),100);
  }catch(error){toast(error?.message||'สร้างรายการเติมเครดิตไม่สำเร็จ','error')}
 }
