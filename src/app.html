@@ -723,7 +723,7 @@ function renderAnnouncement(app){
     :'';
   return '<div class="stack" style="gap:8px"><div class="file-row">'+ico(isPdf?'file':isImage?'image':'download')+'<span>'+esc(f.name)+'</span><a class="btn btn-soft btn-sm" href="'+url+'" download="'+esc(f.name)+'">'+ico('download')+' ดาวน์โหลด</a></div>'+documentView+'</div>';
  }).join('');
- app.innerHTML='<div class="page-head"><button class="link-btn" onclick="go(\\'updates\\')">'+ico('back')+' กลับไปยังประกาศ</button>'+(a.important?'<span class="pill important">ประกาศสำคัญ</span>':'')+'</div><article class="panel"><div class="small muted">'+(a.published_at?formatDate(a.published_at):'')+'</div><h1 style="font-size:25px;margin:9px 0 19px">'+esc(a.title)+'</h1><div class="preview-content">'+safeHtml(a.content_html||a.content_text||'')+'</div>'+(files.length?'<div class="divider"></div><h3>ไฟล์แนบ</h3><div class="stack">'+fileCards+'</div>':'')+'</article>';
+ app.innerHTML='<div class="page-head"><button class="link-btn" onclick="go(\'updates\')">'+ico('back')+' กลับไปยังประกาศ</button>'+(a.important?'<span class="pill important">ประกาศสำคัญ</span>':'')+'</div><article class="panel"><div class="small muted">'+(a.published_at?formatDate(a.published_at):'')+'</div><h1 style="font-size:25px;margin:9px 0 19px">'+esc(a.title)+'</h1><div class="preview-content">'+safeHtml(a.content_html||a.content_text||'')+'</div>'+(files.length?'<div class="divider"></div><h3>ไฟล์แนบ</h3><div class="stack">'+fileCards+'</div>':'')+'</article>';
  app.querySelectorAll('[data-pdf-url]').forEach(node=>renderPdfAttachment(node));
 }
 let pdfJsLoadPromise=null;
