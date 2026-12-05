@@ -77,27 +77,17 @@ function slugify(v) {
   return (s||"announcement")+"-"+rand(3);
 }
 function sanitizeHtml(s) {
-  let v=String(s||"");
-  v=v.replace(/<\s*(script|style|iframe|object|embed|form|input|button|textarea|select|svg|math|video|audio|source|link|meta)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi,"");
-  v=v.replace(/<\s*(script|style|iframe|object|embed|form|input|button|textarea|select|svg|math|video|audio|source|link|meta)[^>]*\/?\s*>/gi,"");
-  v=v.replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi,"");
-  v=v.replace(/\s+(href|src)\s*=\s*("|\')\s*(javascript:|data:text\/html)[\s\S]*?\2/gi,' $1="#"');
-  v=v.replace(/<\s*([a-z0-9-]+)([^>]*)>/gi,(m,tag,attrs)=>{
-    const allow=["p","div","span","h1","h2","h3","h4","strong","b","em","i","u","s","ul","ol","li","blockquote","pre","code","br","hr","a","img","table","thead","tbody","tr","th","td"];
-    if(!allow.includes(tag.toLowerCase())) return "";
-    let a="";
-    const re=/\s+(href|src|alt|title|target|rel|class|colspan|rowspan|width|height)\s*=\s*("[^"]*"|'[^']*')/gi;
-    let m2; while((m2=re.exec(attrs))!==null) {
-      const k=m2[1].toLowerCase(), val=m2[2].slice(1,-1);
-      if((k==="href"||k==="src") && !/^(https?:|\/api\/files\/|mailto:|#)/i.test(val)) continue;
-      if(k==="target" && val!=="_blank") continue;
-      a+=" "+k+"="+JSON.stringify(val);
-    }
-    if(tag.toLowerCase()==="a") a+=' rel="noopener noreferrer"';
-    return "<"+tag.toLowerCase()+a+">";
-  });
-  v=v.replace(/<\/\s*([a-z0-9-]+)\s*>/gi,(m,tag)=>["p","div","span","h1","h2","h3","h4","strong","b","em","i","u","s","ul","ol","li","blockquote","pre","code","a","table","thead","tbody","tr","th","td"].includes(tag.toLowerCase())?"</"+tag.toLowerCase()+">":"");
-  return v;
+ let v=String(s||"").replace(/<!--[\s\S]*?-->/g,"");
+ v=v.replace(/<\s*(script|style|iframe|object|embed|form|input|button|textarea|select|svg|math|video|audio|source|link|meta)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi,"");
+ v=v.replace(/<\s*(script|style|iframe|object|embed|form|input|button|textarea|select|svg|math|video|audio|source|link|meta)[^>]*\/?\s*>/gi,"");
+ v=v.replace(/<\s*([a-z0-9-]+)([^>]*)>/gi,(m,tag,attrs)=>{
+ tag=tag.toLowerCase();const allow=["p","div","span","section","article","header","footer","h1","h2","h3","h4","h5","h6","strong","b","em","i","u","s","small","mark","sub","sup","ul","ol","li","dl","dt","dd","blockquote","pre","code","br","hr","a","img","figure","figcaption","table","thead","tbody","tfoot","tr","th","td"];if(!allow.includes(tag))return "";
+ const styles=["color","background-color","font-size","font-weight","font-style","text-align","text-decoration","line-height","letter-spacing","margin","margin-top","margin-right","margin-bottom","margin-left","padding","padding-top","padding-right","padding-bottom","padding-left","border","border-top","border-right","border-bottom","border-left","border-radius","width","height","max-width","min-width","vertical-align","white-space","border-collapse","list-style-type"];
+ let a="";const re=/\s+(style|href|src|alt|title|target|rel|class|colspan|rowspan|width|height)\s*=\s*("[^"]*"|'[^']*')/gi;let x;while((x=re.exec(attrs))!==null){const k=x[1].toLowerCase(),val=x[2].slice(1,-1).trim();if(k==="style"){const clean=val.split(";").map(rule=>{const i=rule.indexOf(":");if(i<1)return "";const p=rule.slice(0,i).trim().toLowerCase(),z=rule.slice(i+1).trim();return styles.includes(p)&&z&&!/(url\s*\(|expression|javascript:|@import|behavior|binding|[<>])/i.test(z)?p+":"+z:""}).filter(Boolean).join(";");if(clean)a+=" style="+JSON.stringify(clean)}else if(k==="href"||k==="src"){const ok=k==="href"?/^(https?:\/\/|\/api\/files\/|mailto:|tel:|#)/i.test(val):/^(https?:\/\/|\/api\/files\/)/i.test(val);if(ok)a+=" "+k+"="+JSON.stringify(val)}else if(k==="target"){if(val==="_blank")a+=' target="_blank"'}else if(["alt","title","rel","class","colspan","rowspan","width","height"].includes(k))a+=" "+k+"="+JSON.stringify(val)}
+ if(tag==="a"&&/target="_blank"/.test(a))a+=' rel="noopener noreferrer"';return "<"+tag+a+">";
+ });
+ v=v.replace(/<\/\s*([a-z0-9-]+)\s*>/gi,(m,t)=>["p","div","span","section","article","header","footer","h1","h2","h3","h4","h5","h6","strong","b","em","i","u","s","small","mark","sub","sup","ul","ol","li","dl","dt","dd","blockquote","pre","code","a","figure","figcaption","table","thead","tbody","tfoot","tr","th","td"].includes(t.toLowerCase())?"</"+t.toLowerCase()+">":"");
+ return v;
 }
 function tlv(tag,value) { const s=String(value); return tag+String(s.length).padStart(2,"0")+s; }
 function crc16(s) {
