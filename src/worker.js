@@ -494,7 +494,7 @@ function applyAgentProductPrice(product,agent) {
 async function publicHome(req,env) {
   const products=await all(env,"SELECT p.*,c.name AS category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.status='active' ORDER BY p.featured DESC,p.bestseller DESC,p.created_at DESC LIMIT 12");
   const categories=await all(env,"SELECT * FROM categories WHERE is_active=1 ORDER BY sort_order");
-  const announcements=await all(env,"SELECT id,title,slug,excerpt,important,featured_home,priority,published_at,attachments_json FROM announcements WHERE status='published' AND featured_home=1 AND (published_at IS NULL OR published_at<=CURRENT_TIMESTAMP) ORDER BY important DESC,priority DESC,published_at DESC LIMIT 8");
+  const announcements=await all(env,"SELECT id,title,slug,excerpt,important,featured_home,priority,published_at,attachments_json FROM announcements WHERE status='published' AND featured_home=1 AND (published_at IS NULL OR datetime(published_at)<=CURRENT_TIMESTAMP) ORDER BY important DESC,priority DESC,published_at DESC LIMIT 8");
   const current=await currentUser(req,env);
   let viewerAgent=null;
   if(current) viewerAgent=await one(env,"SELECT id FROM agents WHERE user_id=? AND status='approved'",current.id);
@@ -1050,7 +1050,7 @@ async function api(req,env,ctx) {
     return response(req,{success:true,message:"ส่งรีวิวเพื่อรอตรวจสอบแล้ว"});
   }
   if(path==="/api/announcements" && method==="GET") {
-    const rows=await all(env,"SELECT id,title,slug,excerpt,content_html,content_text,attachments_json,important,featured_home,priority,published_at FROM announcements WHERE status='published' AND (published_at IS NULL OR published_at<=CURRENT_TIMESTAMP) ORDER BY important DESC,featured_home DESC,priority DESC,published_at DESC LIMIT 100");
+    const rows=await all(env,"SELECT id,title,slug,excerpt,content_html,content_text,attachments_json,important,featured_home,priority,published_at FROM announcements WHERE status='published' AND (published_at IS NULL OR datetime(published_at)<=CURRENT_TIMESTAMP) ORDER BY important DESC,featured_home DESC,priority DESC,published_at DESC LIMIT 100");
     return response(req,rows.map(a=>({...a,attachments:jsonParse(a.attachments_json,[])})));
   }
   if(path.startsWith("/api/announcements/") && method==="GET") {
