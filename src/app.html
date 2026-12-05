@@ -193,9 +193,11 @@ tr:last-child td{border-bottom:0}
 .file-row span{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;font-size:12px}
 .pdf-frame{width:100%;height:480px;border:1px solid var(--line);border-radius:14px;background:white}
 .attachment-document{width:100%;margin-top:10px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff}
-.attachment-document iframe{display:block;width:100%;height:min(72vh,720px);min-height:420px;border:0;background:#fff}
+.pdf-pages{display:grid;gap:12px;padding:10px;background:#eaf0f3;min-height:180px}
+.pdf-page{overflow:hidden;background:#fff;border-radius:4px;box-shadow:0 2px 9px rgba(40,65,80,.12)}
+.pdf-page canvas{display:block;width:100%;height:auto}
+.pdf-render-message{padding:22px 16px;text-align:center;color:var(--muted);background:#fff;line-height:1.8}
 .attachment-document img{display:block;width:100%;max-height:680px;object-fit:contain;background:#fff}
-@media(max-width:620px){.attachment-document iframe{height:68vh;min-height:360px}}
 .preview-content{line-height:1.85;overflow-wrap:anywhere}
 .preview-content img{max-width:100%;border-radius:12px}
 .preview-content table{min-width:unset;width:100%}
@@ -715,13 +717,61 @@ function renderAnnouncement(app){
   const isPdf=type==='application/pdf'||/\.pdf$/i.test(String(f.name||''));
   const isImage=type.startsWith('image/');
   const documentView=isPdf
-   ?'<div class="attachment-document"><iframe src="'+url+'?preview=1" title="เอกสาร '+esc(f.name)+'" loading="lazy"></iframe></div>'
+   ?'<div class="attachment-document"><div class="pdf-pages" data-pdf-url="'+url+'?preview=1" aria-label="เอกสาร '+esc(f.name)+'"><div class="pdf-render-message">กำลังโหลดเอกสาร…</div></div></div>'
    :isImage
     ?'<div class="attachment-document"><img src="'+url+'?preview=1" alt="'+esc(f.name)+'" loading="lazy"></div>'
     :'';
   return '<div class="stack" style="gap:8px"><div class="file-row">'+ico(isPdf?'file':isImage?'image':'download')+'<span>'+esc(f.name)+'</span><a class="btn btn-soft btn-sm" href="'+url+'" download="'+esc(f.name)+'">'+ico('download')+' ดาวน์โหลด</a></div>'+documentView+'</div>';
  }).join('');
- app.innerHTML='<div class="page-head"><button class="link-btn" onclick="go(\'updates\')">'+ico('back')+' กลับไปยังประกาศ</button>'+(a.important?'<span class="pill important">ประกาศสำคัญ</span>':'')+'</div><article class="panel"><div class="small muted">'+(a.published_at?formatDate(a.published_at):'')+'</div><h1 style="font-size:25px;margin:9px 0 19px">'+esc(a.title)+'</h1><div class="preview-content">'+safeHtml(a.content_html||a.content_text||'')+'</div>'+(files.length?'<div class="divider"></div><h3>ไฟล์แนบ</h3><div class="stack">'+fileCards+'</div>':'')+'</article>';
+ app.innerHTML='<div class="page-head"><button class="link-btn" onclick="go(\\'updates\\')">'+ico('back')+' กลับไปยังประกาศ</button>'+(a.important?'<span class="pill important">ประกาศสำคัญ</span>':'')+'</div><article class="panel"><div class="small muted">'+(a.published_at?formatDate(a.published_at):'')+'</div><h1 style="font-size:25px;margin:9px 0 19px">'+esc(a.title)+'</h1><div class="preview-content">'+safeHtml(a.content_html||a.content_text||'')+'</div>'+(files.length?'<div class="divider"></div><h3>ไฟล์แนบ</h3><div class="stack">'+fileCards+'</div>':'')+'</article>';
+ app.querySelectorAll('[data-pdf-url]').forEach(node=>renderPdfAttachment(node));
+}
+let pdfJsLoadPromise=null;
+function ensurePdfJs(){
+ if(window.pdfjsLib)return Promise.resolve(window.pdfjsLib);
+ if(!pdfJsLoadPromise){
+  pdfJsLoadPromise=new Promise((resolve,reject)=>{
+   const script=document.createElement('script');
+   script.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+   script.async=true;
+   script.onload=()=>window.pdfjsLib?resolve(window.pdfjsLib):reject(new Error('PDF.js ไม่พร้อมใช้งาน'));
+   script.onerror=()=>reject(new Error('โหลดตัวอ่าน PDF ไม่สำเร็จ'));
+   document.head.appendChild(script);
+  });
+ }
+ return pdfJsLoadPromise;
+}
+async function renderPdfAttachment(container){
+ if(!container||container.dataset.loaded==='1')return;
+ container.dataset.loaded='1';
+ try{
+  const pdfjs=await ensurePdfJs();
+  pdfjs.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const loading=pdfjs.getDocument({url:container.dataset.pdfUrl,withCredentials:true});
+  const pdf=await loading.promise;
+  container.innerHTML='';
+  for(let pageNumber=1;pageNumber<=pdf.numPages;pageNumber++){
+   const page=await pdf.getPage(pageNumber);
+   const baseViewport=page.getViewport({scale:1});
+   const availableWidth=Math.max(240,container.clientWidth-20);
+   const viewport=page.getViewport({scale:availableWidth/baseViewport.width});
+   const outputScale=Math.min(window.devicePixelRatio||1,2);
+   const pageBox=document.createElement('div');
+   pageBox.className='pdf-page';
+   const canvas=document.createElement('canvas');
+   const context=canvas.getContext('2d',{alpha:false});
+   canvas.width=Math.floor(viewport.width*outputScale);
+   canvas.height=Math.floor(viewport.height*outputScale);
+   canvas.style.width=Math.floor(viewport.width)+'px';
+   canvas.style.height=Math.floor(viewport.height)+'px';
+   pageBox.appendChild(canvas);
+   container.appendChild(pageBox);
+   await page.render({canvasContext:context,viewport,transform:outputScale===1?null:[outputScale,0,0,outputScale,0,0],background:'rgb(255,255,255)'}).promise;
+  }
+ }catch(error){
+  console.error('PDF rendering failed',error);
+  container.innerHTML='<div class="pdf-render-message">ไม่สามารถแสดงเอกสารนี้ในหน้าเว็บได้ กรุณาตรวจสอบไฟล์ PDF หรือดาวน์โหลดเพื่อเปิดอ่าน</div>';
+ }
 }
 function safeHtml(raw){const box=document.createElement('div');box.innerHTML=String(raw||'');const allowed=new Set('p div span section article header footer h1 h2 h3 h4 h5 h6 strong b em i u s small mark sub sup ul ol li dl dt dd blockquote pre code br hr a img figure figcaption table thead tbody tfoot tr th td'.split(' '));const styles=new Set('color background-color font-size font-weight font-style text-align text-decoration line-height letter-spacing margin margin-top margin-right margin-bottom margin-left padding padding-top padding-right padding-bottom padding-left border border-top border-right border-bottom border-left border-radius width height max-width min-width vertical-align white-space border-collapse list-style-type'.split(' '));box.querySelectorAll('script,style,iframe,object,embed,form,input,button,textarea,select,svg,math,video,audio,source,link,meta').forEach(x=>x.remove());box.querySelectorAll('*').forEach(el=>{if(!allowed.has(el.tagName.toLowerCase())){el.replaceWith(...el.childNodes);return}Array.from(el.attributes).forEach(at=>{const k=at.name.toLowerCase(),v=at.value.trim();if(k==='style'){const clean=v.split(';').map(rule=>{const i=rule.indexOf(':');if(i<1)return '';const p=rule.slice(0,i).trim().toLowerCase(),val=rule.slice(i+1).trim();return styles.has(p)&&val&&!/(url\s*\(|expression|javascript:|@import|behavior|binding|[<>])/i.test(val)?p+':'+val:''}).filter(Boolean).join(';');if(clean)el.setAttribute('style',clean);else el.removeAttribute('style')}else if(k==='href'||k==='src'){const ok=k==='href'?/^(https?:\/\/|\/api\/files\/|mailto:|tel:|#)/i.test(v):/^(https?:\/\/|\/api\/files\/)/i.test(v);if(!ok)el.removeAttribute(k)}else if(k==='target'){if(v!=='_blank')el.removeAttribute(k)}else if(!['alt','title','rel','class','colspan','rowspan','width','height'].includes(k))el.removeAttribute(k)});if(el.tagName.toLowerCase()==='a'&&el.getAttribute('target')==='_blank')el.setAttribute('rel','noopener noreferrer')});return box.innerHTML}
 function previewPdf(id,name){openModal('พรีวิวเอกสาร · '+name,'<iframe class="pdf-frame" src="/api/files/'+id+'?preview=1" title="PDF preview"></iframe>','<button class="btn btn-soft" onclick="closeModal()">ปิด</button><a class="btn btn-primary" href="/api/files/'+id+'" download="'+esc(name)+'">'+ico('download')+' ดาวน์โหลด</a>',true)}
