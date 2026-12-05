@@ -712,7 +712,7 @@ function renderAnnouncement(app){
  const fileCards=files.map(f=>{
   const url='/api/files/'+encodeURIComponent(f.id||'');
   const type=String(f.type||'').toLowerCase();
-  const isPdf=type==='application/pdf'||/\\.pdf$/i.test(String(f.name||''));
+  const isPdf=type==='application/pdf'||/\.pdf$/i.test(String(f.name||''));
   const isImage=type.startsWith('image/');
   const documentView=isPdf
    ?'<div class="attachment-document"><iframe src="'+url+'?preview=1" title="เอกสาร '+esc(f.name)+'" loading="lazy"></iframe></div>'
